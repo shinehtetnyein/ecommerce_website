@@ -1,0 +1,178 @@
+/* Webpixels CSS */
+/* Utility and component-centric Design System based on Bootstrap for fast, responsive UI development */
+/* URL: https://github.com/webpixels/css */
+
+    /* @import url(https://unpkg.com/@webpixels/css@1.1.5/dist/index.css); */
+
+input{
+    border: none;
+}
+
+.banners{
+    width: 100%;
+    height: 90vh;
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+
+}
+
+.bannerheaders{
+    animation-name: bananni;
+    animation-duration: 2s;
+}
+
+.bannerparagraphs{
+    animation-name: bananni;
+    animation-duration: 2s;
+    animation-delay: 0.5s;
+    animation-fill-mode: backwards;
+}
+
+.links{
+    animation-name: bananni;
+    animation-duration: 2s;
+    animation-delay: 1s;
+    animation-fill-mode: backwards;
+}
+
+@keyframes bananni{
+    0%{
+        opacity: 0;
+        transform: translate(-100px);
+    }
+
+    100%{
+        transform: translate(0px);
+        opacity: 1;
+    }
+}
+
+.banner_img img{
+    width: 600px;
+    height: 420px;
+}
+
+.bg-orange {
+    color: orange;
+}
+
+.navbar{
+    z-index: 100;
+}
+
+.header_container{
+    height: 100vh;
+}
+
+.trend_img {
+    width: 280px;
+    height: 200px;
+}
+
+.container_form {
+    height: 80vh;
+
+    display: flex;
+    justify-content: center;
+    align-items: center;    
+}
+
+
+.container_register {
+    height: 80vh;
+
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.register_images{
+    width: 100%;
+}
+
+.register_forms{
+    width: 700px;
+
+    box-shadow: 1px 1px 10px #a4a4a4;
+    /* border-radius: 13px;
+    -webkit-border-radius: 13px;
+    -moz-border-radius: 13px;
+    -ms-border-radius: 13px;
+    -o-border-radius: 13px; */
+}
+
+/* Start Detail Section */
+
+.detail_headers{
+    height: 80vh;
+    /* display: inline; */
+}
+
+.detail_img{
+    width: 700px;
+    height: 400px;
+    padding: 10px;
+}
+
+.detail_img div{
+    width: 100%;
+    height: 100%;
+}
+
+.detail_img div img{
+    width: inherit;
+    height: inherit;
+}
+
+.detail_sliders{
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.detail_sliders button{
+    width: 200px;
+    height: 80px;
+    border: 1px solid rgb(147, 147, 147);
+    margin-right: 3px;
+}
+
+.detail_sliders button img{
+    width: 100%;
+    height: 100%;
+    padding: 10px;
+}
+/* End detail Section */
+
+.cartIcons{
+    position: relative;
+    font-size: 30px;
+}
+
+.countNums{
+    color: white;
+    width: 50%;
+    height: 50%;
+    /* background-color: yellow; */
+    font-size: 18px;
+    position: absolute;
+    top: -15%;
+    right: 5%;
+}
+
+.list_images img{
+    width:170px;
+    height: 120px;
+}
+
+.list_btn a{
+    width: 25px;
+    height: 25px;
+}
+
+.list_btn p{
+    background-color: red;
+    margin-top: 0px;
+}
+
