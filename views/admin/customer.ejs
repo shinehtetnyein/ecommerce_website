@@ -1,0 +1,23 @@
+<%- include('partials/header') %>
+
+    <table class="table table-dark text-light mt-5">
+        <thead>
+            <tr>
+                <th>Username</th>
+                <th>Email</th>
+                <th>Remove</th>
+            </tr>
+        </thead>
+        <tbody>
+            <% for (const u of users) { %>
+                <tr>
+                    <td><%= u.name %></td>
+                    <td><%= u.email %></td>
+                    <td><a href="/admin/customer/<%= u.id %>" class="btn btn-danger btn-sm">Delete</a></td>
+                </tr>
+            <% } %>
+        </tbody>
+    </table>
+    <%- include('../partials/pagination') %>
+
+<%- include('partials/footer') %>

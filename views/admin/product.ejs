@@ -1,0 +1,39 @@
+<%- include('partials/header') %>
+
+    <table class="table">
+        <thead class="table-light text-center">
+            <tr>
+                <th>Category</th>
+                <th>Image</th>
+                <th>Brand</th>
+                <th>Color</th>
+                <th>Price</th>
+                <th>Quantity</th>
+                <th>Amount</th>
+                <th>Edit</th>
+                <th>Delete</th>
+            </tr>
+        </thead>
+        <tbody class="text-center">
+            <% for (const m of modifyProducts) { %>
+                <tr>
+                    <td><%= m.category %></td>
+                    <td class="list_images text-center">
+                        <img src="/images/img/dell/<%= m.img_name %>" alt="<%= m.category %>">
+                    </td>
+                    <td><%= m.brand %></td>
+                    <td><%= m.color %></td>
+                    <td>$<%= m.price %></td>
+                    <td><%= m.qty %></td>
+                    <td>$<%= m.price * m.qty %></td>
+                    <td><a href="/admin/edit/<%= m.id %>/<%= m.pd_id %>" class="btn btn-primary">Edit</a></td>
+                    <td><a href="/admin/delete/<%= m.id %>/<%= encodeURIComponent(m.color) %>" class="btn btn-danger">Delete</a></td>
+                </tr>
+            <% } %>
+        </tbody>
+    </table>
+    <div class="d-flex justify-content-center mt-3 mb-3">
+        <%- include('../partials/pagination') %>
+    </div>
+
+<%- include('partials/footer') %>

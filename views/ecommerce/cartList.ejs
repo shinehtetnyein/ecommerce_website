@@ -1,0 +1,51 @@
+<%- include('partials/header') %>
+
+    <% let total = 0; %>
+    <div class="container mt-4">
+        <table class="table">
+            <thead class="table-light text-center">
+                <tr>
+                    <th>Category</th>
+                    <th>Image</th>
+                    <th>Brand</th>
+                    <th>Color</th>
+                    <th>Price</th>
+                    <th>Quantity</th>
+                    <th>Amount</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody class="text-center">
+                <% for (const l of list) { %>
+                    <tr>
+                        <td><%= l.category %></td>
+                        <td class="list_images text-center">
+                            <img src="/images/img/dell/<%= l.img_name %>" alt="<%= l.category %>">
+                        </td>
+                        <td><%= l.brand %></td>
+                        <td><%= l.color %></td>
+                        <td>$<%= l.price %></td>
+                        <td class="list_btn">
+                            <a href="/ecommerce/cartLis/<%= l.cart_id %>/<%= l.qty %>"
+                                class="text-danger btn btn-primary p-0 me-1 text-white">+</a>
+                            <%= l.qty %>
+                            <a href="/ecommerce/cartLi/<%= l.cart_id %>/<%= l.qty %>"
+                                class="text-danger btn btn-primary p-0 ms-1 text-white">-</a>
+                        </td>
+                        <td>$<%= l.price * l.qty %></td>
+                        <td><a href="/ecommerce/cartList/<%= l.cart_id %>" class="btn btn-primary">Remove</a></td>
+                    </tr>
+                    <% total += l.qty * l.price; %>
+                <% } %>
+            </tbody>
+        </table>
+
+        <form action="/ecommerce/checkout/<%= total %>" method="POST" style="text-align: center">
+            <% if (total > 0) { %>
+                <input type="submit" value="Check Out" class="btn btn-primary m-2 w-50"
+                    style="border-radius:9px; border:1px solid black">
+            <% } %>
+        </form>
+    </div>
+
+<%- include('partials/footer') %>
