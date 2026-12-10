@@ -1,24 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
-import { SlidersHorizontal, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Layers, ListOrdered, Loader2, SlidersHorizontal } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { FilterState, ProductFilters } from '../components/ProductFilters';
 import { ProductGrid } from '../components/ProductGrid';
 import { EmptyState, ErrorState, LoadingSkeleton } from '../components/States';
+import { SmoothContent } from '../components/SmoothContent';
+import { Pagination } from '../components/ui/Pagination';
+import { Dialog } from '../components/ui/Dialog';
+import { useDebounce } from '../hooks/useDebounce';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useIntersectionObserver } from '../hooks/useIntersectionObserver';
 import { apiRequest } from '../lib/api';
-import { Product } from '../types';
+import { isImeComposingEvent } from '../lib/validation';
+import { Product, ProductsResponse } from '../types';
 
-interface ProductsResponse {
-  items: Product[];
-  currentPage: number;
-  totalPages: number;
-  totalItems: number;
-  facets: {
-    categories: string[];
-    brands: string[];
-  };
-}
+const PAGE_LIMIT = 6;
 
 export function ShopPage() {
+  useDocumentTitle('Laptop Catalog');
   const [searchParams, setSearchParams] = useSearchParams();
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
@@ -32,17 +31,32 @@ export function ShopPage() {
   });
   const [sort, setSort] = useState(searchParams.get('sort') || 'featured');
   const [collection, setCollection] = useState(searchParams.get('collection') || '');
-  const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '');
+  const [searchInput, setSearchInput] = useState(searchParams.get('q') || '');
   const [page, setPage] = useState(
     Number.parseInt(searchParams.get('page') || '1', 10) || 1
   );
+  const [browseMode, setBrowseMode] = useState<'paged' | 'infinite'>('paged');
+  const [infiniteItems, setInfiniteItems] = useState<Product[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const debouncedQuery = useDebounce(searchInput.trim(), 300);
+  const debouncedMinPrice = useDebounce(filters.minPrice, 350);
+  const debouncedMaxPrice = useDebounce(filters.maxPrice, 350);
 
   const [data, setData] = useState<ProductsResponse | null>(null);
+  const [displayedKey, setDisplayedKey] = useState('initial');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Sync URL query params into state when navigating from Navbar links
+  const searchInputId = useId();
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const lastWrittenParamsRef = useRef<string>(searchParams.toString());
+  const loadMoreAbortRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
+    const incoming = searchParams.toString();
+    if (incoming === lastWrittenParamsRef.current) return;
+    lastWrittenParamsRef.current = incoming;
     setFilters({
       category: searchParams.get('category') || 'All',
       brand: searchParams.get('brand') || 'All',
@@ -53,85 +67,175 @@ export function ShopPage() {
     });
     setSort(searchParams.get('sort') || 'featured');
     setCollection(searchParams.get('collection') || '');
-    setSearchQuery(searchParams.get('q') || '');
+    setSearchInput(searchParams.get('q') || '');
     setPage(Number.parseInt(searchParams.get('page') || '1', 10) || 1);
   }, [searchParams]);
 
-  const fetchProducts = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
+  const buildApiParams = useCallback(
+    (targetPage: number) => {
       const params = new URLSearchParams();
       if (filters.category !== 'All') params.set('category', filters.category);
       if (filters.brand !== 'All') params.set('brand', filters.brand);
-      if (filters.minPrice) params.set('minPrice', filters.minPrice);
-      if (filters.maxPrice) params.set('maxPrice', filters.maxPrice);
+      if (debouncedMinPrice) params.set('minPrice', debouncedMinPrice);
+      if (debouncedMaxPrice) params.set('maxPrice', debouncedMaxPrice);
       if (filters.minRating) params.set('minRating', filters.minRating);
       if (filters.inStock) params.set('inStock', 'true');
       if (collection) params.set('collection', collection);
-      if (searchQuery.trim()) params.set('q', searchQuery.trim());
+      if (debouncedQuery) params.set('q', debouncedQuery);
       params.set('sort', sort);
-      params.set('page', String(page));
-      params.set('limit', '6');
-
-      const res = await apiRequest<ProductsResponse>(
-        `/api/products?${params.toString()}`
-      );
-      setData(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load catalog');
-    } finally {
-      setLoading(false);
-    }
-  }, [collection, filters, page, searchQuery, sort]);
+      params.set('page', String(targetPage));
+      params.set('limit', String(PAGE_LIMIT));
+      return params;
+    },
+    [
+      collection,
+      debouncedMaxPrice,
+      debouncedMinPrice,
+      debouncedQuery,
+      filters.brand,
+      filters.category,
+      filters.inStock,
+      filters.minRating,
+      sort,
+    ]
+  );
 
   useEffect(() => {
-    fetchProducts();
+    const params = new URLSearchParams();
+    if (filters.category !== 'All') params.set('category', filters.category);
+    if (filters.brand !== 'All') params.set('brand', filters.brand);
+    if (debouncedMinPrice) params.set('minPrice', debouncedMinPrice);
+    if (debouncedMaxPrice) params.set('maxPrice', debouncedMaxPrice);
+    if (filters.minRating) params.set('minRating', filters.minRating);
+    if (filters.inStock) params.set('inStock', 'true');
+    if (collection) params.set('collection', collection);
+    if (debouncedQuery) params.set('q', debouncedQuery);
+    if (sort !== 'featured') params.set('sort', sort);
+    if (browseMode === 'paged' && page > 1) params.set('page', String(page));
+
+    const serialized = params.toString();
+    if (serialized !== lastWrittenParamsRef.current) {
+      lastWrittenParamsRef.current = serialized;
+      setSearchParams(params, { replace: true });
+    }
+  }, [
+    browseMode,
+    collection,
+    debouncedMaxPrice,
+    debouncedMinPrice,
+    debouncedQuery,
+    filters.brand,
+    filters.category,
+    filters.inStock,
+    filters.minRating,
+    page,
+    setSearchParams,
+    sort,
+  ]);
+
+  const fetchPage = browseMode === 'infinite' ? 1 : page;
+
+  const fetchProducts = useCallback(
+    async (signal?: AbortSignal) => {
+      loadMoreAbortRef.current?.abort();
+      loadMoreAbortRef.current = null;
+      setLoadingMore(false);
+      setLoading(true);
+      setError('');
+      try {
+        const apiParams = buildApiParams(fetchPage);
+        const res = await apiRequest<ProductsResponse>(
+          `/api/products?${apiParams.toString()}`,
+          { signal }
+        );
+        setData(res);
+        setInfiniteItems(res.items);
+        if (browseMode === 'infinite') {
+          apiParams.delete('page');
+        }
+        setDisplayedKey(`${browseMode}:${apiParams.toString()}`);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setError(err instanceof Error ? err.message : 'Unable to load catalog');
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [browseMode, buildApiParams, fetchPage]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchProducts(controller.signal);
+    return () => {
+      controller.abort();
+      loadMoreAbortRef.current?.abort();
+    };
   }, [fetchProducts]);
 
-  const updateUrlParams = (
-    nextFilters: FilterState,
-    nextSort: string,
-    nextQuery: string,
-    nextCollection: string,
-    nextPage: number
-  ) => {
-    const params = new URLSearchParams();
-    if (nextFilters.category !== 'All') params.set('category', nextFilters.category);
-    if (nextFilters.brand !== 'All') params.set('brand', nextFilters.brand);
-    if (nextFilters.minPrice) params.set('minPrice', nextFilters.minPrice);
-    if (nextFilters.maxPrice) params.set('maxPrice', nextFilters.maxPrice);
-    if (nextFilters.minRating) params.set('minRating', nextFilters.minRating);
-    if (nextFilters.inStock) params.set('inStock', 'true');
-    if (nextCollection) params.set('collection', nextCollection);
-    if (nextQuery.trim()) params.set('q', nextQuery.trim());
-    if (nextSort !== 'featured') params.set('sort', nextSort);
-    if (nextPage > 1) params.set('page', String(nextPage));
-    setSearchParams(params);
-  };
+  const loadMoreInfinite = useCallback(async () => {
+    if (
+      browseMode !== 'infinite' ||
+      loading ||
+      loadingMore ||
+      !data ||
+      page >= data.totalPages
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    loadMoreAbortRef.current = controller;
+    setLoadingMore(true);
+    try {
+      const nextPage = page + 1;
+      const res = await apiRequest<ProductsResponse>(
+        `/api/products?${buildApiParams(nextPage).toString()}`,
+        { signal: controller.signal }
+      );
+      if (controller.signal.aborted) return;
+      setPage(nextPage);
+      setData(res);
+      setInfiniteItems((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...res.items.filter((item) => !seen.has(item.id))];
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      // Keep already visible products cleanly
+    } finally {
+      if (loadMoreAbortRef.current === controller) {
+        loadMoreAbortRef.current = null;
+        setLoadingMore(false);
+      }
+    }
+  }, [browseMode, buildApiParams, data, loading, loadingMore, page]);
+
+  const hasMoreInfinite = browseMode === 'infinite' && Boolean(data && page < data.totalPages);
+  useIntersectionObserver(
+    sentinelRef,
+    loadMoreInfinite,
+    hasMoreInfinite && !loading && !loadingMore
+  );
 
   const handleFilterChange = (patch: Partial<FilterState>) => {
-    const next = { ...filters, ...patch };
-    setFilters(next);
+    setFilters((prev) => ({ ...prev, ...patch }));
     setPage(1);
-    updateUrlParams(next, sort, searchQuery, collection, 1);
   };
 
   const handleReset = () => {
-    const reset: FilterState = {
+    setFilters({
       category: 'All',
       brand: 'All',
       minPrice: '',
       maxPrice: '',
       minRating: '',
       inStock: false,
-    };
-    setFilters(reset);
+    });
     setSort('featured');
-    setSearchQuery('');
+    setSearchInput('');
     setCollection('');
     setPage(1);
-    setSearchParams(new URLSearchParams());
   };
 
   const collectionHeading =
@@ -145,60 +249,108 @@ export function ShopPage() {
             ? `${filters.category} Laptops`
             : 'All Laptops';
 
+  const visibleProducts = browseMode === 'infinite' ? infiniteItems : data?.items ?? [];
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="border-b border-[#111827]/8 pb-6">
-        <h1 className="font-display text-3xl font-bold tracking-tight text-[#111827]">
+      <div className="border-b border-[var(--border-subtle)] pb-6">
+        <h1 className="font-display text-3xl font-bold tracking-tight text-[var(--text-main)]">
           {collectionHeading}
         </h1>
-        <p className="mt-1.5 text-sm text-[#6B7280]">
+        <p className="mt-1.5 text-sm text-[var(--text-muted)]">
           Filter by line, price range, rating, and availability.
         </p>
 
-        {/* Top Controls Bar */}
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-1 items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileFiltersOpen(true)}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#111827]/12 bg-white px-3.5 py-2 text-sm font-medium text-[#111827] lg:hidden"
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-sm font-medium text-[var(--text-main)] hover:bg-[var(--bg-subtle)] lg:hidden"
             >
-              <SlidersHorizontal className="h-4 w-4" />
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
               Filters
             </button>
 
+            <label htmlFor={searchInputId} className="visually-hidden">
+              Search catalog by model, processor, or category
+            </label>
             <input
+              id={searchInputId}
               type="search"
-              value={searchQuery}
+              value={searchInput}
               onChange={(e) => {
-                const val = e.target.value;
-                setSearchQuery(val);
+                setSearchInput(e.target.value);
                 setPage(1);
-                updateUrlParams(filters, sort, val, collection, 1);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && isImeComposingEvent(e)) {
+                  e.preventDefault();
+                }
               }}
               placeholder="Search by model, CPU, or category..."
-              className="w-full max-w-sm rounded-lg border border-[#111827]/12 bg-white px-3.5 py-2 text-sm text-[#111827] placeholder:text-[#6B7280] focus:border-[#6366F1] focus:outline-none"
+              className="w-full max-w-sm rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-sm text-[var(--text-main)] placeholder:text-[var(--text-muted)]"
             />
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="hidden font-mono text-xs tabular-nums text-[#6B7280] sm:inline">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span aria-live="polite" className="hidden font-mono text-xs tabular-nums text-[var(--text-muted)] sm:inline">
               {data ? `${data.totalItems} models` : ''}
             </span>
+
+            <div
+              role="group"
+              aria-label="Browse view mode"
+              className="inline-flex rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-0.5"
+            >
+              <button
+                type="button"
+                aria-pressed={browseMode === 'paged'}
+                onClick={() => {
+                  setBrowseMode('paged');
+                  setPage(1);
+                }}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  browseMode === 'paged'
+                    ? 'bg-[var(--brand-solid)] text-[var(--brand-solid-text)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                }`}
+              >
+                <ListOrdered className="h-3.5 w-3.5" aria-hidden="true" />
+                Pages
+              </button>
+              <button
+                type="button"
+                aria-pressed={browseMode === 'infinite'}
+                onClick={() => {
+                  setBrowseMode('infinite');
+                  setPage(1);
+                }}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  browseMode === 'infinite'
+                    ? 'bg-[var(--brand-solid)] text-[var(--brand-solid-text)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                Infinite
+              </button>
+            </div>
+
             <select
               aria-label="Sort products"
               value={sort}
               onChange={(e) => {
-                const nextSort = e.target.value;
-                setSort(nextSort);
+                setSort(e.target.value);
                 setPage(1);
-                updateUrlParams(filters, nextSort, searchQuery, collection, 1);
               }}
-              className="rounded-lg border border-[#111827]/12 bg-white px-3 py-2 text-sm text-[#111827] focus:border-[#6366F1] focus:outline-none"
+              className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-main)]"
             >
               <option value="featured">Sort: Featured</option>
               <option value="price_asc">Price: Low to High</option>
               <option value="price_desc">Price: High to Low</option>
+              <option value="rating_desc">Highest Rated</option>
+              <option value="discount_desc">Biggest Savings</option>
               <option value="newest">Newest</option>
               <option value="bestselling">Best Selling</option>
             </select>
@@ -207,126 +359,103 @@ export function ShopPage() {
       </div>
 
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
-        {/* Desktop Sidebar */}
-        <aside className="hidden lg:col-span-3 lg:block">
-          <div className="sticky top-24 rounded-2xl border border-[#111827]/8 bg-[#F9FAFB] p-5">
+        <aside aria-label="Catalog filters" className="hidden lg:col-span-3 lg:block">
+          <div className="sticky top-24 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-5">
             <ProductFilters
               filters={filters}
               categories={data?.facets.categories || ['Ultrabooks', 'Gaming', 'Business', 'Everyday']}
               brands={data?.facets.brands || ['XPS', 'Alienware', 'Latitude', 'Inspiron']}
+              facetMinPrice={data?.facets.minPrice}
+              facetMaxPrice={data?.facets.maxPrice}
               onChange={handleFilterChange}
               onReset={handleReset}
             />
           </div>
         </aside>
 
-        {/* Results */}
         <div className="lg:col-span-9">
-          {loading ? (
+          {!data && loading ? (
             <LoadingSkeleton count={6} />
           ) : error ? (
-            <ErrorState message={error} onRetry={fetchProducts} />
-          ) : !data || data.items.length === 0 ? (
-            <EmptyState
-              title="No matching laptops found"
-              description="Try clearing your price bounds or switching categories to view our full lineup."
-              actionLabel="Reset All Filters"
-              onAction={handleReset}
-            />
+            <ErrorState message={error} onRetry={() => fetchProducts()} />
           ) : (
             <>
-              <ProductGrid products={data.items} columns={3} />
+              <SmoothContent transitionKey={displayedKey} busy={loading}>
+                {visibleProducts.length === 0 ? (
+                  <EmptyState
+                    title="No matching laptops found"
+                    description="Try clearing your price bounds or switching categories to view our full lineup."
+                    actionLabel="Reset All Filters"
+                    onAction={handleReset}
+                  />
+                ) : (
+                  <ProductGrid products={visibleProducts} columns={3} />
+                )}
+              </SmoothContent>
 
-              {data.totalPages > 1 && (
-                <nav
-                  aria-label="Catalog pagination"
-                  className="mt-10 flex items-center justify-center gap-2"
-                >
-                  <button
-                    type="button"
-                    disabled={data.currentPage <= 1}
-                    onClick={() => {
-                      const next = data.currentPage - 1;
-                      setPage(next);
-                      updateUrlParams(filters, sort, searchQuery, collection, next);
-                    }}
-                    className="rounded-lg border border-[#111827]/12 bg-white px-3.5 py-2 text-xs font-medium text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-40"
-                  >
-                    Previous
-                  </button>
-                  {Array.from({ length: data.totalPages }).map((_, idx) => {
-                    const pNum = idx + 1;
-                    return (
+              {visibleProducts.length > 0 && browseMode === 'paged' && data && (
+                <Pagination
+                  currentPage={data.currentPage}
+                  totalPages={data.totalPages}
+                  totalItems={data.totalItems}
+                  perPage={data.perPage}
+                  itemLabel="models"
+                  ariaLabel="Catalog pagination"
+                  onPageChange={(next) => {
+                    setPage(next);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                />
+              )}
+
+              {visibleProducts.length > 0 && browseMode === 'infinite' && (
+                <div className="mt-8 flex flex-col items-center gap-3 border-t border-[var(--border-subtle)] pt-6">
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Showing <span className="font-mono tabular-nums">{visibleProducts.length}</span> of{' '}
+                    <span className="font-mono tabular-nums">{data?.totalItems ?? visibleProducts.length}</span> models
+                  </p>
+                  {hasMoreInfinite && (
+                    <div ref={sentinelRef}>
                       <button
-                        key={pNum}
                         type="button"
-                        onClick={() => {
-                          setPage(pNum);
-                          updateUrlParams(filters, sort, searchQuery, collection, pNum);
-                        }}
-                        className={`h-9 w-9 rounded-lg font-mono text-xs font-medium tabular-nums transition-colors ${
-                          pNum === data.currentPage
-                            ? 'bg-[#111827] text-white'
-                            : 'border border-[#111827]/12 bg-white text-[#111827] hover:bg-[#F3F4F6]'
-                        }`}
+                        disabled={loadingMore}
+                        onClick={loadMoreInfinite}
+                        className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 py-2.5 text-sm font-medium text-[var(--text-main)] hover:bg-[var(--bg-subtle)] disabled:opacity-50"
                       >
-                        {pNum}
+                        {loadingMore && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                        {loadingMore ? 'Loading more...' : 'Load More Models'}
                       </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    disabled={data.currentPage >= data.totalPages}
-                    onClick={() => {
-                      const next = data.currentPage + 1;
-                      setPage(next);
-                      updateUrlParams(filters, sort, searchQuery, collection, next);
-                    }}
-                    className="rounded-lg border border-[#111827]/12 bg-white px-3.5 py-2 text-xs font-medium text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-40"
-                  >
-                    Next
-                  </button>
-                </nav>
+                    </div>
+                  )}
+                </div>
               )}
             </>
           )}
         </div>
       </div>
 
-      {/* Mobile Filter Drawer */}
-      {mobileFiltersOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            onClick={() => setMobileFiltersOpen(false)}
-            className="fixed inset-0 bg-[#111827]/40"
+      <Dialog
+        open={mobileFiltersOpen}
+        onClose={() => setMobileFiltersOpen(false)}
+        title="Filter Catalog"
+        variant="drawer-left"
+        closedby="any"
+      >
+        <div className="p-6">
+          <ProductFilters
+            filters={filters}
+            categories={data?.facets.categories || ['Ultrabooks', 'Gaming', 'Business', 'Everyday']}
+            brands={data?.facets.brands || ['XPS', 'Alienware', 'Latitude', 'Inspiron']}
+            facetMinPrice={data?.facets.minPrice}
+            facetMaxPrice={data?.facets.maxPrice}
+            onChange={(patch) => handleFilterChange(patch)}
+            onReset={() => {
+              handleReset();
+              setMobileFiltersOpen(false);
+            }}
           />
-          <div className="relative z-10 flex h-full w-80 max-w-full flex-col overflow-y-auto bg-white p-6 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-display text-base font-semibold text-[#111827]">
-                Filter Catalog
-              </h2>
-              <button
-                type="button"
-                aria-label="Close filters"
-                onClick={() => setMobileFiltersOpen(false)}
-                className="rounded-lg p-1.5 text-[#6B7280] hover:bg-[#F3F4F6]"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <ProductFilters
-              filters={filters}
-              categories={data?.facets.categories || ['Ultrabooks', 'Gaming', 'Business', 'Everyday']}
-              brands={data?.facets.brands || ['XPS', 'Alienware', 'Latitude', 'Inspiron']}
-              onChange={(patch) => handleFilterChange(patch)}
-              onReset={() => {
-                handleReset();
-                setMobileFiltersOpen(false);
-              }}
-            />
-          </div>
         </div>
-      )}
+      </Dialog>
     </div>
   );
 }

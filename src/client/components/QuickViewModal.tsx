@@ -1,17 +1,18 @@
-import { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Star, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { formatPrice } from '../lib/api';
 import { QuantitySelector } from './QuantitySelector';
+import { Button } from './ui/Button';
+import { Dialog } from './ui/Dialog';
 import { WishlistButton } from './WishlistButton';
 
 export function QuickViewModal() {
   const { quickViewProduct, setQuickViewProduct, addToCart } = useStore();
   const [selectedColor, setSelectedColor] = useState('');
   const [qty, setQty] = useState(1);
-  const [submitting, setSubmitting] = useState(false);
+  const addingRef = useRef(false);
 
   useEffect(() => {
     if (quickViewProduct) {
@@ -28,143 +29,137 @@ export function QuickViewModal() {
   );
 
   const handleAdd = async () => {
-    if (!quickViewProduct) return;
-    setSubmitting(true);
-    const ok = await addToCart(quickViewProduct.id, selectedColor, qty, true);
-    setSubmitting(false);
-    if (ok) setQuickViewProduct(null);
+    if (!quickViewProduct || addingRef.current) return;
+    addingRef.current = true;
+    try {
+      const ok = await addToCart(quickViewProduct.id, selectedColor, qty, false);
+      if (ok) setQuickViewProduct(null);
+    } finally {
+      addingRef.current = false;
+    }
   };
 
   return (
-    <AnimatePresence>
+    <Dialog
+      open={Boolean(quickViewProduct)}
+      onClose={() => setQuickViewProduct(null)}
+      title={quickViewProduct ? `Quick view ${quickViewProduct.name}` : 'Quick view'}
+      hideHeader
+      maxWidthClass="max-w-3xl"
+      closedby="any"
+    >
       {quickViewProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+        <div className="relative grid grid-cols-1 md:grid-cols-2">
+          <button
+            type="button"
+            aria-label="Close quick view"
             onClick={() => setQuickViewProduct(null)}
-            className="fixed inset-0 bg-[#111827]/45 backdrop-blur-xs"
-          />
-
-          <motion.div
-            role="dialog"
-            aria-label={`Quick view ${quickViewProduct.name}`}
-            initial={{ opacity: 0, scale: 0.97, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 10 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 grid w-full max-w-3xl grid-cols-1 overflow-hidden rounded-2xl bg-white shadow-2xl md:grid-cols-2"
+            className="absolute right-4 top-4 z-10 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[var(--text-muted)] shadow-xs transition-colors hover:text-[var(--text-main)]"
           >
-            <button
-              type="button"
-              aria-label="Close quick view"
-              onClick={() => setQuickViewProduct(null)}
-              className="absolute right-4 top-4 z-10 rounded-full bg-white p-2 text-[#6B7280] shadow-xs hover:text-[#111827]"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
 
-            <div className="flex items-center justify-center bg-[#F9FAFB] p-8">
-              <img
-                src={quickViewProduct.imageUrl}
-                alt={quickViewProduct.name}
-                className="max-h-64 w-full object-contain"
+          <div className="flex items-center justify-center bg-[var(--bg-subtle)] p-8">
+            <img
+              src={quickViewProduct.imageUrl}
+              alt={quickViewProduct.name}
+              className="max-h-64 w-full object-contain"
+            />
+          </div>
+
+          <div className="flex flex-col p-6 sm:p-8">
+            <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+              <span>
+                {quickViewProduct.brand} · {quickViewProduct.category}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 font-mono text-[var(--text-main)]">
+                <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                {quickViewProduct.rating.toFixed(1)}
+              </span>
+            </div>
+
+            <h1 className="mt-2 font-display text-xl font-bold text-[var(--text-main)]">
+              {quickViewProduct.name}
+            </h1>
+
+            <div className="mt-2 flex items-baseline gap-2.5">
+              <span className="font-mono text-xl font-semibold tabular-nums text-[var(--text-main)]">
+                {formatPrice(quickViewProduct.price)}
+              </span>
+              {quickViewProduct.originalPrice && (
+                <span className="font-mono text-sm tabular-nums text-[var(--text-muted)] line-through">
+                  {formatPrice(quickViewProduct.originalPrice)}
+                </span>
+              )}
+            </div>
+
+            <p className="mt-3 text-sm leading-relaxed text-[var(--text-muted)]">
+              {quickViewProduct.description}
+            </p>
+
+            <div className="mt-5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-[var(--text-main)]">
+                  Finish: {selectedColor}
+                </span>
+                <span className="font-mono tabular-nums text-[var(--text-muted)]">
+                  {activeVariant ? `${activeVariant.stock_qty} in stock` : ''}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {quickViewProduct.variants.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    disabled={v.stock_qty === 0}
+                    aria-pressed={selectedColor === v.color}
+                    onClick={() => setSelectedColor(v.color)}
+                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      selectedColor === v.color
+                        ? 'border-[var(--brand-solid)] bg-[var(--brand-solid)] text-[var(--brand-solid-text)]'
+                        : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-main)] hover:border-[var(--text-main)]/40 disabled:opacity-40'
+                    }`}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full border border-white/40"
+                      style={{ backgroundColor: v.hex }}
+                      aria-hidden="true"
+                    />
+                    {v.color}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-6 flex items-center gap-3">
+              <QuantitySelector
+                value={qty}
+                max={Math.max(1, activeVariant?.stock_qty || 1)}
+                onChange={setQty}
               />
-            </div>
-
-            <div className="flex flex-col p-6 sm:p-8">
-              <div className="flex items-center gap-2 text-xs text-[#6B7280]">
-                <span>
-                  {quickViewProduct.brand} · {quickViewProduct.category}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 font-mono text-[#111827]">
-                  <Star className="h-3.5 w-3.5 fill-[#111827]" />
-                  {quickViewProduct.rating.toFixed(1)}
-                </span>
-              </div>
-
-              <h3 className="mt-2 font-display text-xl font-bold text-[#111827]">
-                {quickViewProduct.name}
-              </h3>
-
-              <div className="mt-2 flex items-baseline gap-2.5">
-                <span className="font-mono text-xl font-semibold tabular-nums text-[#111827]">
-                  {formatPrice(quickViewProduct.price)}
-                </span>
-                {quickViewProduct.originalPrice && (
-                  <span className="font-mono text-sm tabular-nums text-[#6B7280] line-through">
-                    {formatPrice(quickViewProduct.originalPrice)}
-                  </span>
-                )}
-              </div>
-
-              <p className="mt-3 text-sm leading-relaxed text-[#6B7280]">
-                {quickViewProduct.description}
-              </p>
-
-              <div className="mt-5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[#111827]">
-                    Finish: {selectedColor}
-                  </span>
-                  <span className="font-mono tabular-nums text-[#6B7280]">
-                    {activeVariant ? `${activeVariant.stock_qty} in stock` : ''}
-                  </span>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {quickViewProduct.variants.map((v) => (
-                    <button
-                      key={v.id}
-                      type="button"
-                      disabled={v.stock_qty === 0}
-                      onClick={() => setSelectedColor(v.color)}
-                      className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-                        selectedColor === v.color
-                          ? 'border-[#111827] bg-[#111827] text-white'
-                          : 'border-[#111827]/12 bg-white text-[#111827] hover:border-[#111827]/35 disabled:opacity-40'
-                      }`}
-                    >
-                      <span
-                        className="h-2.5 w-2.5 rounded-full border border-white/40"
-                        style={{ backgroundColor: v.hex }}
-                      />
-                      {v.color}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="mt-6 flex items-center gap-3">
-                <QuantitySelector
-                  value={qty}
-                  max={Math.max(1, activeVariant?.stock_qty || 1)}
-                  onChange={setQty}
-                />
-                <button
-                  type="button"
-                  disabled={submitting || !activeVariant || activeVariant.stock_qty === 0}
-                  onClick={handleAdd}
-                  className="flex-1 rounded-lg bg-[#111827] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1F2937] disabled:bg-[#F3F4F6] disabled:text-[#6B7280]"
-                >
-                  {submitting ? 'Adding...' : 'Add to Bag'}
-                </button>
-                <WishlistButton productId={quickViewProduct.id} />
-              </div>
-
-              <Link
-                to={`/product/${quickViewProduct.id}`}
-                onClick={() => setQuickViewProduct(null)}
-                className="mt-5 inline-flex items-center gap-1.5 text-xs font-medium text-[#6366F1] hover:underline"
+              <Button
+                type="button"
+                fullWidth
+                disabled={!activeVariant || activeVariant.stock_qty === 0}
+                onClick={handleAdd}
               >
-                Full specifications &amp; gallery
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+                Add to Bag
+              </Button>
+              <WishlistButton productId={quickViewProduct.id} />
             </div>
-          </motion.div>
+
+            <Link
+              to={`/product/${quickViewProduct.id}`}
+              onClick={() => setQuickViewProduct(null)}
+              className="mt-5 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-text)] hover:underline"
+            >
+              Full specifications &amp; gallery
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
         </div>
       )}
-    </AnimatePresence>
+    </Dialog>
   );
 }

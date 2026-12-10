@@ -1,17 +1,25 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
-import { ErrorState, OrderCard } from '../components/States';
+import { ErrorState, OrderCard, OrderListSkeleton } from '../components/States';
+import { Button } from '../components/ui/Button';
+import { FormField, TextInput } from '../components/ui/FormField';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { apiRequest } from '../lib/api';
+import { focusFirstInvalidControl, isValidEmailFormat } from '../lib/validation';
 import { Order } from '../types';
 
 export function TrackOrderPage() {
+  useDocumentTitle('Track Order');
   const [searchParams] = useSearchParams();
   const [orderId, setOrderId] = useState(searchParams.get('orderId') || 'ORD-1003');
   const [email, setEmail] = useState(searchParams.get('email') || 'alex@example.com');
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [submitted, setSubmitted] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const lookupOrder = useCallback(async (oid: string, mail: string) => {
     if (!oid.trim() || !mail.trim()) return;
@@ -36,69 +44,86 @@ export function TrackOrderPage() {
     }
   }, [lookupOrder, searchParams]);
 
+  const rawErrors = {
+    orderId: orderId.trim().length < 3 ? 'Enter your order reference (e.g., ORD-1003).' : '',
+    email: !isValidEmailFormat(email)
+      ? 'Enter the email address used when placing the order.'
+      : '',
+  };
+
+  const getError = (key: keyof typeof rawErrors) =>
+    submitted || touched[key] ? rawErrors[key] : '';
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitted(true);
+    if (rawErrors.orderId || rawErrors.email) {
+      window.requestAnimationFrame(() => focusFirstInvalidControl(formRef.current));
+      return;
+    }
     lookupOrder(orderId, email);
   };
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
-      <div className="border-b border-[#111827]/8 pb-6">
-        <h1 className="font-display text-3xl font-bold tracking-tight text-[#111827]">
+      <div className="border-b border-[var(--border-subtle)] pb-6">
+        <h1 className="font-display text-3xl font-bold tracking-tight text-[var(--text-main)]">
           Track Your Order
         </h1>
-        <p className="mt-1.5 text-sm text-[#6B7280]">
+        <p className="mt-1.5 text-sm text-[var(--text-muted)]">
           Enter your order reference and email address to view live fulfillment and payment status.
         </p>
       </div>
 
       <form
+        ref={formRef}
+        noValidate
         onSubmit={handleSubmit}
-        className="mt-8 grid grid-cols-1 gap-4 rounded-2xl border border-[#111827]/8 bg-[#F9FAFB] p-6 sm:grid-cols-12"
+        className="mt-8 grid grid-cols-1 gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-6 sm:grid-cols-12"
       >
         <div className="sm:col-span-5">
-          <label className="mb-1 block text-xs font-medium text-[#6B7280]">
-            Order Number
-          </label>
-          <input
-            type="text"
-            required
-            value={orderId}
-            onChange={(e) => setOrderId(e.target.value)}
-            placeholder="ORD-1003"
-            className="w-full rounded-lg border border-[#111827]/12 bg-white px-3.5 py-2.5 font-mono text-sm uppercase focus:border-[#6366F1] focus:outline-none"
-          />
+          <FormField label="Order Number" required error={getError('orderId')}>
+            {(props) => (
+              <TextInput
+                {...props}
+                type="text"
+                value={orderId}
+                onChange={(e) => setOrderId(e.target.value)}
+                onBlur={() => setTouched((p) => ({ ...p, orderId: true }))}
+                placeholder="ORD-1003"
+                className="font-mono uppercase"
+              />
+            )}
+          </FormField>
         </div>
         <div className="sm:col-span-5">
-          <label className="mb-1 block text-xs font-medium text-[#6B7280]">
-            Order Email
-          </label>
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="alex@example.com"
-            className="w-full rounded-lg border border-[#111827]/12 bg-white px-3.5 py-2.5 text-sm focus:border-[#6366F1] focus:outline-none"
-          />
+          <FormField label="Order Email" required error={getError('email')}>
+            {(props) => (
+              <TextInput
+                {...props}
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                onBlur={() => setTouched((p) => ({ ...p, email: true }))}
+                placeholder="alex@example.com"
+              />
+            )}
+          </FormField>
         </div>
         <div className="flex items-end sm:col-span-2">
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#111827] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#1F2937] disabled:opacity-50"
-          >
-            <Search className="h-4 w-4" />
+          <Button type="submit" fullWidth loading={loading}>
+            <Search className="h-4 w-4" aria-hidden="true" />
             Track
-          </button>
+          </Button>
         </div>
       </form>
 
       <div className="mt-8">
         {loading ? (
-          <div className="h-44 animate-pulse rounded-2xl bg-[#F3F4F6]" />
+          <OrderListSkeleton count={1} />
         ) : error ? (
-          <ErrorState message={error} />
+          <ErrorState message={error} onRetry={() => lookupOrder(orderId, email)} />
         ) : order ? (
           <OrderCard order={order} />
         ) : null}

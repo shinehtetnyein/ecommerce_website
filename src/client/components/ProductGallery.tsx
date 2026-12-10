@@ -27,7 +27,7 @@ export function ProductGallery({
         onMouseMove={handleMouseMove}
         onMouseLeave={() => setZoomed(false)}
         onClick={() => setZoomed((z) => !z)}
-        className="group relative flex aspect-[4/3] cursor-zoom-in items-center justify-center overflow-hidden rounded-2xl border border-[#111827]/8 bg-[#F9FAFB] p-8"
+        className="group relative flex aspect-[4/3] cursor-zoom-in items-center justify-center overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-8"
       >
         <img
           src={safeImages[activeIndex]}
@@ -43,13 +43,14 @@ export function ProductGallery({
         <button
           type="button"
           aria-label="Toggle image zoom"
+          aria-pressed={zoomed}
           onClick={(e) => {
             e.stopPropagation();
             setZoomed((z) => !z);
           }}
-          className="absolute bottom-4 right-4 inline-flex items-center gap-1.5 rounded-lg border border-[#111827]/10 bg-white/90 px-3 py-1.5 text-xs font-medium text-[#111827] shadow-xs"
+          className="absolute bottom-4 right-4 inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-3 py-1.5 text-xs font-medium text-[var(--text-main)] shadow-xs"
         >
-          <ZoomIn className="h-3.5 w-3.5" />
+          <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
           {zoomed ? 'Reset Zoom' : 'Zoom'}
         </button>
 
@@ -62,9 +63,9 @@ export function ProductGallery({
                 e.stopPropagation();
                 setActiveIndex((i) => (i - 1 + safeImages.length) % safeImages.length);
               }}
-              className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full border border-[#111827]/10 bg-white/90 p-2 text-[#111827] shadow-xs hover:bg-white"
+              className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 p-2 text-[var(--text-main)] shadow-xs hover:bg-[var(--bg-surface)]"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -73,9 +74,9 @@ export function ProductGallery({
                 e.stopPropagation();
                 setActiveIndex((i) => (i + 1) % safeImages.length);
               }}
-              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full border border-[#111827]/10 bg-white/90 p-2 text-[#111827] shadow-xs hover:bg-white"
+              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 p-2 text-[var(--text-main)] shadow-xs hover:bg-[var(--bg-surface)]"
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </>
         )}
@@ -87,19 +88,21 @@ export function ProductGallery({
             <button
               key={img + idx}
               type="button"
+              aria-label={`View angle ${idx + 1} of ${safeImages.length}`}
+              aria-pressed={idx === activeIndex}
               onClick={() => {
                 setActiveIndex(idx);
                 setZoomed(false);
               }}
-              className={`h-16 w-20 shrink-0 overflow-hidden rounded-xl border bg-[#F9FAFB] p-1.5 transition-all ${
+              className={`h-16 w-20 shrink-0 overflow-hidden rounded-xl border bg-[var(--bg-subtle)] p-1.5 transition-all ${
                 idx === activeIndex
-                  ? 'border-[#111827] ring-2 ring-[#111827]/15'
-                  : 'border-[#111827]/8 opacity-75 hover:opacity-100'
+                  ? 'border-[var(--brand-solid)] ring-2 ring-[#4F46E5]/30'
+                  : 'border-[var(--border-subtle)] opacity-75 hover:opacity-100'
               }`}
             >
               <img
                 src={img}
-                alt={`${alt} thumbnail ${idx + 1}`}
+                alt=""
                 className="h-full w-full object-contain"
               />
             </button>

@@ -1,18 +1,46 @@
-import { useCallback, useEffect, useState } from 'react';
-import { LogOut, MapPin, Package, Shield, Trash2, User as UserIcon } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  BadgeCheck,
+  Heart,
+  LogOut,
+  MailWarning,
+  MapPin,
+  Package,
+  Shield,
+  User as UserIcon,
+} from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ProductGrid } from '../components/ProductGrid';
-import { EmptyState, OrderCard } from '../components/States';
+import { EmptyState } from '../components/States';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useStore } from '../context/StoreContext';
-import { apiRequest } from '../lib/api';
-import { Order } from '../types';
+import { AddressesTab } from '../features/account/AddressesTab';
+import { GuestAccountView } from '../features/account/GuestAccountView';
+import { OrdersTab } from '../features/account/OrdersTab';
+import { ProfileTab } from '../features/account/ProfileTab';
+import { SecurityTab } from '../features/account/SecurityTab';
+import { useDebounce } from '../hooks/useDebounce';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { apiRequest, setAuthToken } from '../lib/api';
+import type { Order, OrdersListResponse, PaginationMeta, SavedAddress } from '../types';
 
 type AccountTab = 'orders' | 'wishlist' | 'addresses' | 'profile' | 'security';
 
-export function AccountPage() {
+const DEFAULT_PAGINATION: PaginationMeta = {
+  currentPage: 1,
+  totalPages: 1,
+  totalItems: 0,
+  perPage: 5,
+  hasMore: false,
+};
+
+export function AccountPage({ defaultTab }: { defaultTab?: AccountTab } = {}) {
+  useDocumentTitle('Account');
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = (searchParams.get('tab') as AccountTab) || 'orders';
+  const initialTab = (searchParams.get('tab') as AccountTab) || defaultTab || 'orders';
   const [tab, setTab] = useState<AccountTab>(initialTab);
+  const [verificationPreviewUrl, setVerificationPreviewUrl] = useState<string | null>(null);
+  const [sendingVerification, setSendingVerification] = useState(false);
   const {
     user,
     authLoading,
@@ -24,72 +52,70 @@ export function AccountPage() {
     addToast,
   } = useStore();
 
-  // Auth form states
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
-  const [loginEmail, setLoginEmail] = useState('alex@example.com');
-  const [loginPassword, setLoginPassword] = useState('123456');
-  const [regName, setRegName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regConfirm, setRegConfirm] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
-
-  // Dashboard states
   const [orders, setOrders] = useState<Order[]>([]);
+  const [ordersPagination, setOrdersPagination] = useState<PaginationMeta>(DEFAULT_PAGINATION);
   const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState('');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatus, setOrderStatus] = useState('all');
+  const [orderSort, setOrderSort] = useState('newest');
+  const [orderPage, setOrderPage] = useState(1);
+  const debouncedOrderSearch = useDebounce(orderSearch.trim(), 300);
 
-  // Profile form
-  const [profName, setProfName] = useState('');
-  const [profEmail, setProfEmail] = useState('');
-  const [profPhone, setProfPhone] = useState('');
-
-  // Address form
-  const [addrLabel, setAddrLabel] = useState('');
-  const [addrRecipient, setAddrRecipient] = useState('');
-  const [addrPhone, setAddrPhone] = useState('');
-  const [addrStreet, setAddrStreet] = useState('');
-  const [addrCity, setAddrCity] = useState('');
-  const [addrRegion, setAddrRegion] = useState('');
-  const [addrPostal, setAddrPostal] = useState('');
-
-  // Password form
-  const [currPass, setCurrPass] = useState('');
-  const [newPass, setNewPass] = useState('');
+  const [pendingCancelOrderId, setPendingCancelOrderId] = useState<string | null>(null);
+  const [cancellingOrder, setCancellingOrder] = useState(false);
+  const [pendingDeleteAddress, setPendingDeleteAddress] = useState<SavedAddress | null>(null);
+  const [deletingAddress, setDeletingAddress] = useState(false);
 
   useEffect(() => {
     const qTab = searchParams.get('tab') as AccountTab | null;
     if (qTab) setTab(qTab);
-  }, [searchParams]);
+    else if (defaultTab) setTab(defaultTab);
+  }, [defaultTab, searchParams]);
 
-  const loadOrders = useCallback(async () => {
-    setOrdersLoading(true);
-    try {
-      const res = await apiRequest<{ orders: Order[] }>('/api/orders');
-      setOrders(res.orders);
-    } catch {
-      setOrders([]);
-    } finally {
-      setOrdersLoading(false);
-    }
-  }, []);
+  const loadOrders = useCallback(
+    async (signal?: AbortSignal) => {
+      setOrdersLoading(true);
+      setOrdersError('');
+      try {
+        const params = new URLSearchParams({
+          page: String(orderPage),
+          limit: '5',
+          sort: orderSort,
+        });
+        if (debouncedOrderSearch) params.set('q', debouncedOrderSearch);
+        if (orderStatus !== 'all') params.set('status', orderStatus);
+
+        const res = await apiRequest<OrdersListResponse>(`/api/orders?${params.toString()}`, {
+          signal,
+        });
+        setOrders(res.orders);
+        setOrdersPagination(res.pagination || DEFAULT_PAGINATION);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setOrdersError(err instanceof Error ? err.message : 'Unable to load orders');
+      } finally {
+        if (!signal?.aborted) setOrdersLoading(false);
+      }
+    },
+    [debouncedOrderSearch, orderPage, orderSort, orderStatus]
+  );
 
   useEffect(() => {
-    loadOrders();
-    if (user) {
-      setProfName(user.name);
-      setProfEmail(user.email);
-      setProfPhone(user.phone || '');
-    }
+    const controller = new AbortController();
+    loadOrders(controller.signal);
+    return () => controller.abort();
   }, [user, loadOrders]);
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleLogin = async (email: string, password: string) => {
     setAuthBusy(true);
     try {
-      await apiRequest('/api/auth/login', {
+      const res = await apiRequest<{ token?: string }>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+        body: JSON.stringify({ email, password }),
       });
+      if (res.token) setAuthToken(res.token);
       await Promise.all([refreshAuth(), refreshCart(), refreshWishlist(), loadOrders()]);
       addToast('Signed in successfully', 'success');
     } catch (err) {
@@ -99,21 +125,27 @@ export function AccountPage() {
     }
   };
 
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleRegister = async (input: {
+    name: string;
+    email: string;
+    password: string;
+    password_confirmation: string;
+  }) => {
     setAuthBusy(true);
     try {
-      await apiRequest('/api/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: regName,
-          email: regEmail,
-          password: regPassword,
-          password_confirmation: regConfirm,
-        }),
-      });
+      const res = await apiRequest<{ token?: string; verificationPreviewUrl?: string }>(
+        '/api/auth/register',
+        {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }
+      );
+      if (res.token) setAuthToken(res.token);
+      if (res.verificationPreviewUrl) {
+        setVerificationPreviewUrl(res.verificationPreviewUrl);
+      }
       await Promise.all([refreshAuth(), refreshCart(), refreshWishlist(), loadOrders()]);
-      addToast('Account created', 'success');
+      addToast('Account created. Please verify your email address.', 'success');
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Registration failed', 'error');
     } finally {
@@ -121,22 +153,45 @@ export function AccountPage() {
     }
   };
 
-  const handleCancelOrder = async (orderId: string) => {
+  const handleResendVerification = async () => {
+    setSendingVerification(true);
     try {
-      await apiRequest(`/api/orders/${orderId}/cancel`, { method: 'POST' });
-      await loadOrders();
-      addToast(`Order ${orderId} cancelled`, 'info');
+      const res = await apiRequest<{ previewUrl?: string; message: string }>(
+        '/api/auth/resend-verification',
+        { method: 'POST' }
+      );
+      if (res.previewUrl) setVerificationPreviewUrl(res.previewUrl);
+      addToast(res.message, 'info');
     } catch (err) {
-      addToast(err instanceof Error ? err.message : 'Unable to cancel order', 'error');
+      addToast(
+        err instanceof Error ? err.message : 'Unable to send verification link',
+        'error'
+      );
+    } finally {
+      setSendingVerification(false);
     }
   };
 
-  const handleProfileSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const confirmCancelOrder = async () => {
+    if (!pendingCancelOrderId) return;
+    setCancellingOrder(true);
+    try {
+      await apiRequest(`/api/orders/${pendingCancelOrderId}/cancel`, { method: 'POST' });
+      await loadOrders();
+      addToast(`Order ${pendingCancelOrderId} cancelled`, 'info');
+      setPendingCancelOrderId(null);
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Unable to cancel order', 'error');
+    } finally {
+      setCancellingOrder(false);
+    }
+  };
+
+  const handleProfileSave = async (name: string, email: string, phone: string) => {
     try {
       await apiRequest('/api/account/profile', {
         method: 'PUT',
-        body: JSON.stringify({ name: profName, email: profEmail, phone: profPhone }),
+        body: JSON.stringify({ name, email, phone }),
       });
       await refreshAuth();
       addToast('Profile updated', 'success');
@@ -145,302 +200,207 @@ export function AccountPage() {
     }
   };
 
-  const handleAddAddress = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleAddAddress = async (input: {
+    label: string;
+    recipient: string;
+    phone: string;
+    address: string;
+    city: string;
+    region: string;
+    postalCode: string;
+    isDefault: boolean;
+  }) => {
     try {
       await apiRequest('/api/account/addresses', {
         method: 'POST',
-        body: JSON.stringify({
-          label: addrLabel,
-          recipient: addrRecipient,
-          phone: addrPhone,
-          address: addrStreet,
-          city: addrCity,
-          region: addrRegion,
-          postalCode: addrPostal,
-          isDefault: true,
-        }),
+        body: JSON.stringify(input),
       });
       await refreshAuth();
-      setAddrLabel('');
-      setAddrRecipient('');
-      setAddrPhone('');
-      setAddrStreet('');
-      setAddrCity('');
-      setAddrRegion('');
-      setAddrPostal('');
       addToast('Address saved', 'success');
+      return true;
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Unable to save address', 'error');
+      return false;
     }
   };
 
-  const handleDeleteAddress = async (id: number) => {
+  const confirmDeleteAddress = async () => {
+    if (!pendingDeleteAddress) return;
+    setDeletingAddress(true);
     try {
-      await apiRequest(`/api/account/addresses/${id}`, { method: 'DELETE' });
+      await apiRequest(`/api/account/addresses/${pendingDeleteAddress.id}`, { method: 'DELETE' });
       await refreshAuth();
       addToast('Address removed', 'info');
+      setPendingDeleteAddress(null);
     } catch {
       addToast('Unable to remove address', 'error');
+    } finally {
+      setDeletingAddress(false);
     }
   };
 
-  const handlePasswordChange = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handlePasswordChange = async (currentPassword: string, newPassword: string) => {
     try {
-      await apiRequest('/api/account/password', {
+      const res = await apiRequest<{ token?: string }>('/api/account/password', {
         method: 'PUT',
-        body: JSON.stringify({ currentPassword: currPass, newPassword: newPass }),
+        body: JSON.stringify({ currentPassword, newPassword }),
       });
-      setCurrPass('');
-      setNewPass('');
-      addToast('Password updated', 'success');
+      if (res.token) setAuthToken(res.token);
+      addToast('Password updated. Prior device tokens invalidated.', 'success');
+      return true;
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Password update failed', 'error');
+      return false;
+    }
+  };
+
+  const handleLogoutAll = async () => {
+    try {
+      await apiRequest('/api/auth/logout-all', { method: 'POST' });
+      setAuthToken(null);
+      await Promise.all([refreshAuth(), refreshCart(), refreshWishlist()]);
+      addToast('Signed out from all devices and revoked API tokens', 'info');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Unable to revoke sessions', 'error');
     }
   };
 
   if (authLoading) {
     return (
-      <div className="mx-auto max-w-5xl px-4 py-16">
-        <div className="h-48 animate-pulse rounded-2xl bg-[#F3F4F6]" />
+      <div role="status" aria-label="Loading account" className="mx-auto max-w-5xl px-4 py-16">
+        <div className="h-48 animate-pulse rounded-2xl bg-[var(--bg-muted)]" />
       </div>
     );
   }
 
-  // Guest Account View
   if (!user) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
-          <div className="lg:col-span-5">
-            <div className="rounded-2xl border border-[#111827]/8 bg-white p-6 sm:p-8">
-              <div className="mb-6 flex gap-1 rounded-xl bg-[#F3F4F6] p-1">
-                <button
-                  type="button"
-                  onClick={() => setAuthMode('login')}
-                  className={`flex-1 rounded-lg py-2 text-xs font-semibold transition-colors ${
-                    authMode === 'login'
-                      ? 'bg-white text-[#111827] shadow-xs'
-                      : 'text-[#6B7280]'
-                  }`}
-                >
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAuthMode('register')}
-                  className={`flex-1 rounded-lg py-2 text-xs font-semibold transition-colors ${
-                    authMode === 'register'
-                      ? 'bg-white text-[#111827] shadow-xs'
-                      : 'text-[#6B7280]'
-                  }`}
-                >
-                  Create Account
-                </button>
-              </div>
-
-              {authMode === 'login' ? (
-                <form onSubmit={handleLogin} className="space-y-4">
-                  <h1 className="font-display text-xl font-bold text-[#111827]">
-                    Welcome back
-                  </h1>
-                  <p className="text-xs text-[#6B7280]">
-                    Demo customer: <span className="font-mono">alex@example.com</span> / <span className="font-mono">123456</span>
-                  </p>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[#6B7280]">
-                      Email
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      className="w-full rounded-lg border border-[#111827]/12 px-3.5 py-2.5 text-sm focus:border-[#6366F1] focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[#6B7280]">
-                      Password
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      className="w-full rounded-lg border border-[#111827]/12 px-3.5 py-2.5 text-sm focus:border-[#6366F1] focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={authBusy}
-                    className="w-full rounded-lg bg-[#111827] py-2.5 text-sm font-medium text-white hover:bg-[#1F2937] disabled:opacity-50"
-                  >
-                    {authBusy ? 'Signing in...' : 'Sign In'}
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleRegister} className="space-y-4">
-                  <h1 className="font-display text-xl font-bold text-[#111827]">
-                    Create your account
-                  </h1>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[#6B7280]">
-                      Full Name
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={regName}
-                      onChange={(e) => setRegName(e.target.value)}
-                      className="w-full rounded-lg border border-[#111827]/12 px-3.5 py-2.5 text-sm focus:border-[#6366F1] focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[#6B7280]">
-                      Email
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={regEmail}
-                      onChange={(e) => setRegEmail(e.target.value)}
-                      className="w-full rounded-lg border border-[#111827]/12 px-3.5 py-2.5 text-sm focus:border-[#6366F1] focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[#6B7280]">
-                      Password (min 6 characters)
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={regPassword}
-                      onChange={(e) => setRegPassword(e.target.value)}
-                      className="w-full rounded-lg border border-[#111827]/12 px-3.5 py-2.5 text-sm focus:border-[#6366F1] focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[#6B7280]">
-                      Confirm Password
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={regConfirm}
-                      onChange={(e) => setRegConfirm(e.target.value)}
-                      className="w-full rounded-lg border border-[#111827]/12 px-3.5 py-2.5 text-sm focus:border-[#6366F1] focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={authBusy}
-                    className="w-full rounded-lg bg-[#111827] py-2.5 text-sm font-medium text-white hover:bg-[#1F2937] disabled:opacity-50"
-                  >
-                    {authBusy ? 'Creating account...' : 'Create Account'}
-                  </button>
-                </form>
-              )}
-
-              <div className="mt-6 border-t border-[#111827]/8 pt-4 text-center">
-                <Link
-                  to="/orders/track"
-                  className="text-xs font-medium text-[#6366F1] hover:underline"
-                >
-                  Checked out as a guest? Track an order →
-                </Link>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-6 lg:col-span-7">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-xl font-bold text-[#111827]">
-                Guest Wishlist ({wishlistProducts.length})
-              </h2>
-              <Link to="/shop" className="text-xs font-semibold text-[#6366F1] hover:underline">
-                Browse Catalog
-              </Link>
-            </div>
-            {wishlistProducts.length === 0 ? (
-              <EmptyState
-                title="No saved items yet"
-                description="Tap the heart icon on any laptop to save it here while browsing."
-                actionLabel="Explore Laptops"
-                actionTo="/shop"
-              />
-            ) : (
-              <ProductGrid products={wishlistProducts} columns={2} />
-            )}
-
-            {orders.length > 0 && (
-              <div className="pt-4">
-                <h2 className="mb-4 font-display text-xl font-bold text-[#111827]">
-                  Your Session Orders
-                </h2>
-                <div className="space-y-4">
-                  {orders.map((order) => (
-                    <OrderCard
-                      key={order.order_id}
-                      order={order}
-                      onCancel={handleCancelOrder}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+      <>
+        <GuestAccountView
+          wishlistProducts={wishlistProducts}
+          orders={orders}
+          authBusy={authBusy}
+          onLogin={handleLogin}
+          onRegister={handleRegister}
+          onCancelOrder={(orderId) => setPendingCancelOrderId(orderId)}
+        />
+        <ConfirmDialog
+          open={Boolean(pendingCancelOrderId)}
+          title="Cancel order?"
+          description={`Are you sure you want to cancel order ${pendingCancelOrderId ?? ''}? Stock will be released back to inventory.`}
+          confirmLabel="Cancel Order"
+          tone="danger"
+          loading={cancellingOrder}
+          onConfirm={confirmCancelOrder}
+          onCancel={() => setPendingCancelOrderId(null)}
+        />
+      </>
     );
   }
 
-  // Signed-in Customer Dashboard
   const navTabs: Array<{ id: AccountTab; label: string; icon: React.ReactNode }> = [
-    { id: 'orders', label: 'Orders & Tracking', icon: <Package className="h-4 w-4" /> },
-    { id: 'wishlist', label: `Wishlist (${wishlistProducts.length})`, icon: <UserIcon className="h-4 w-4" /> },
-    { id: 'addresses', label: 'Saved Addresses', icon: <MapPin className="h-4 w-4" /> },
-    { id: 'profile', label: 'Profile Details', icon: <UserIcon className="h-4 w-4" /> },
-    { id: 'security', label: 'Password', icon: <Shield className="h-4 w-4" /> },
+    { id: 'orders', label: 'Orders & Tracking', icon: <Package className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+    { id: 'wishlist', label: `Wishlist (${wishlistProducts.length})`, icon: <Heart className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+    { id: 'addresses', label: 'Saved Addresses', icon: <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+    { id: 'profile', label: 'Profile Details', icon: <UserIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+    { id: 'security', label: 'Password', icon: <Shield className="h-4 w-4 shrink-0" aria-hidden="true" /> },
   ];
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#111827]/8 pb-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
         <div>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-[#111827]">
-            {user.name}
-          </h1>
-          <p className="mt-1 text-sm text-[#6B7280]">{user.email}</p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-display text-3xl font-bold tracking-tight text-[var(--text-main)]">
+              {user.name}
+            </h1>
+            {user.role === 'vip' && (
+              <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase text-[var(--accent-text)]">
+                VIP
+              </span>
+            )}
+          </div>
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-[var(--text-muted)]">
+            <span>{user.email}</span>
+            {user.emailVerified ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-text)]">
+                <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                Verified
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-strong)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                Unverified
+              </span>
+            )}
+          </p>
         </div>
         <button
           type="button"
           onClick={logoutUser}
-          className="inline-flex items-center gap-2 rounded-lg border border-[#111827]/12 bg-white px-4 py-2 text-sm font-medium text-[#111827] hover:bg-[#F3F4F6]"
+          className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2 text-sm font-medium text-[var(--text-main)] hover:bg-[var(--bg-muted)]"
         >
-          <LogOut className="h-4 w-4" />
+          <LogOut className="h-4 w-4" aria-hidden="true" />
           Sign Out
         </button>
       </div>
 
+      {!user.emailVerified && (
+        <div
+          role="region"
+          aria-label="Email verification notice"
+          className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] p-4"
+        >
+          <div className="flex items-start gap-3">
+            <MailWarning className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent-text)]" aria-hidden="true" />
+            <div>
+              <p className="text-sm font-semibold text-[var(--text-main)]">
+                Verify your email address
+              </p>
+              <p className="text-xs text-[var(--text-muted)]">
+                Confirm ownership of {user.email} to secure password recovery and order alerts.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {verificationPreviewUrl && (
+              <Link
+                to={verificationPreviewUrl}
+                className="rounded-xl bg-[var(--brand-solid)] px-3.5 py-2 text-xs font-semibold text-[var(--brand-solid-text)] hover:bg-[var(--brand-solid-hover)]"
+              >
+                Verify Email Now
+              </Link>
+            )}
+            <button
+              type="button"
+              disabled={sendingVerification}
+              onClick={handleResendVerification}
+              className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-main)] hover:bg-[var(--bg-muted)] disabled:opacity-60"
+            >
+              {sendingVerification ? 'Generating...' : 'Send Verification Link'}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
         <aside className="lg:col-span-3">
-          <nav className="space-y-1 rounded-2xl border border-[#111827]/8 bg-[#F9FAFB] p-2">
+          <nav
+            aria-label="Account sections"
+            className="flex gap-1.5 overflow-x-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2 lg:flex-col"
+          >
             {navTabs.map((item) => (
               <button
                 key={item.id}
                 type="button"
+                aria-current={tab === item.id ? 'page' : undefined}
                 onClick={() => {
                   setTab(item.id);
                   setSearchParams({ tab: item.id });
                 }}
-                className={`flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition-colors ${
+                className={`flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition-colors lg:w-full ${
                   tab === item.id
-                    ? 'bg-[#111827] text-white'
-                    : 'text-[#6B7280] hover:bg-white hover:text-[#111827]'
+                    ? 'bg-[var(--brand-solid)] text-[var(--brand-solid-text)]'
+                    : 'text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-main)]'
                 }`}
               >
                 {item.icon}
@@ -452,34 +412,41 @@ export function AccountPage() {
 
         <div className="lg:col-span-9">
           {tab === 'orders' && (
-            <div className="space-y-4">
-              <h2 className="font-display text-xl font-bold text-[#111827]">
-                Order History &amp; Tracking
-              </h2>
-              {ordersLoading ? (
-                <div className="h-40 animate-pulse rounded-2xl bg-[#F3F4F6]" />
-              ) : orders.length === 0 ? (
-                <EmptyState
-                  title="No orders placed yet"
-                  description="When you place an order, you can follow every fulfillment stage here."
-                  actionLabel="Browse Laptops"
-                  actionTo="/shop"
-                />
-              ) : (
-                orders.map((order) => (
-                  <OrderCard
-                    key={order.order_id}
-                    order={order}
-                    onCancel={handleCancelOrder}
-                  />
-                ))
-              )}
-            </div>
+            <OrdersTab
+              orders={orders}
+              pagination={ordersPagination}
+              loading={ordersLoading}
+              error={ordersError}
+              search={orderSearch}
+              status={orderStatus}
+              sort={orderSort}
+              onSearchChange={(val) => {
+                setOrderSearch(val);
+                setOrderPage(1);
+              }}
+              onStatusChange={(val) => {
+                setOrderStatus(val);
+                setOrderPage(1);
+              }}
+              onSortChange={(val) => {
+                setOrderSort(val);
+                setOrderPage(1);
+              }}
+              onPageChange={setOrderPage}
+              onRetry={() => loadOrders()}
+              onResetFilters={() => {
+                setOrderSearch('');
+                setOrderStatus('all');
+                setOrderSort('newest');
+                setOrderPage(1);
+              }}
+              onCancelOrder={(orderId) => setPendingCancelOrderId(orderId)}
+            />
           )}
 
           {tab === 'wishlist' && (
             <div>
-              <h2 className="mb-4 font-display text-xl font-bold text-[#111827]">
+              <h2 className="mb-4 font-display text-xl font-bold text-[var(--text-main)]">
                 Saved Wishlist
               </h2>
               {wishlistProducts.length === 0 ? (
@@ -496,215 +463,42 @@ export function AccountPage() {
           )}
 
           {tab === 'addresses' && (
-            <div className="space-y-6">
-              <h2 className="font-display text-xl font-bold text-[#111827]">
-                Saved Shipping Addresses
-              </h2>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {user.addresses.map((addr) => (
-                  <div
-                    key={addr.id}
-                    className="flex flex-col justify-between rounded-2xl border border-[#111827]/8 bg-white p-5"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <p className="font-display text-sm font-semibold text-[#111827]">
-                          {addr.label}
-                        </p>
-                        {addr.isDefault && (
-                          <span className="text-xs font-medium text-[#6366F1]">
-                            Default
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-2 text-sm text-[#111827]">{addr.recipient}</p>
-                      <p className="text-xs text-[#6B7280]">{addr.address}</p>
-                      <p className="text-xs text-[#6B7280]">
-                        {addr.city}, {addr.region} {addr.postalCode}
-                      </p>
-                      <p className="mt-1 text-xs text-[#6B7280]">{addr.phone}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteAddress(addr.id)}
-                      className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[#DC2626] hover:underline"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Remove
-                    </button>
-                  </div>
-                ))}
-              </div>
-
-              <form
-                onSubmit={handleAddAddress}
-                className="space-y-4 rounded-2xl border border-[#111827]/8 bg-[#F9FAFB] p-6"
-              >
-                <h3 className="font-display text-sm font-semibold text-[#111827]">
-                  Add New Address
-                </h3>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Label (e.g., Home, Studio)"
-                    value={addrLabel}
-                    onChange={(e) => setAddrLabel(e.target.value)}
-                    className="rounded-lg border border-[#111827]/12 bg-white px-3.5 py-2 text-sm"
-                  />
-                  <input
-                    type="text"
-                    required
-                    placeholder="Recipient Name"
-                    value={addrRecipient}
-                    onChange={(e) => setAddrRecipient(e.target.value)}
-                    className="rounded-lg border border-[#111827]/12 bg-white px-3.5 py-2 text-sm"
-                  />
-                  <input
-                    type="text"
-                    required
-                    placeholder="Phone Number"
-                    value={addrPhone}
-                    onChange={(e) => setAddrPhone(e.target.value)}
-                    className="rounded-lg border border-[#111827]/12 bg-white px-3.5 py-2 text-sm"
-                  />
-                  <input
-                    type="text"
-                    required
-                    placeholder="Street Address"
-                    value={addrStreet}
-                    onChange={(e) => setAddrStreet(e.target.value)}
-                    className="rounded-lg border border-[#111827]/12 bg-white px-3.5 py-2 text-sm"
-                  />
-                  <input
-                    type="text"
-                    required
-                    placeholder="City"
-                    value={addrCity}
-                    onChange={(e) => setAddrCity(e.target.value)}
-                    className="rounded-lg border border-[#111827]/12 bg-white px-3.5 py-2 text-sm"
-                  />
-                  <input
-                    type="text"
-                    required
-                    placeholder="State / Region"
-                    value={addrRegion}
-                    onChange={(e) => setAddrRegion(e.target.value)}
-                    className="rounded-lg border border-[#111827]/12 bg-white px-3.5 py-2 text-sm"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Postal Code"
-                    value={addrPostal}
-                    onChange={(e) => setAddrPostal(e.target.value)}
-                    className="rounded-lg border border-[#111827]/12 bg-white px-3.5 py-2 text-sm"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-[#111827] px-5 py-2 text-sm font-medium text-white hover:bg-[#1F2937]"
-                >
-                  Save Address
-                </button>
-              </form>
-            </div>
+            <AddressesTab
+              addresses={user.addresses}
+              onAddAddress={handleAddAddress}
+              onDeleteAddress={(addr) => setPendingDeleteAddress(addr)}
+            />
           )}
 
-          {tab === 'profile' && (
-            <form
-              onSubmit={handleProfileSave}
-              className="max-w-lg space-y-4 rounded-2xl border border-[#111827]/8 bg-white p-6"
-            >
-              <h2 className="font-display text-xl font-bold text-[#111827]">
-                Account Information
-              </h2>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#6B7280]">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={profName}
-                  onChange={(e) => setProfName(e.target.value)}
-                  className="w-full rounded-lg border border-[#111827]/12 px-3.5 py-2.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#6B7280]">
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={profEmail}
-                  onChange={(e) => setProfEmail(e.target.value)}
-                  className="w-full rounded-lg border border-[#111827]/12 px-3.5 py-2.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#6B7280]">
-                  Phone Number
-                </label>
-                <input
-                  type="tel"
-                  value={profPhone}
-                  onChange={(e) => setProfPhone(e.target.value)}
-                  className="w-full rounded-lg border border-[#111827]/12 px-3.5 py-2.5 text-sm"
-                />
-              </div>
-              <button
-                type="submit"
-                className="rounded-lg bg-[#111827] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#1F2937]"
-              >
-                Save Changes
-              </button>
-            </form>
-          )}
+          {tab === 'profile' && <ProfileTab user={user} onSaveProfile={handleProfileSave} />}
 
           {tab === 'security' && (
-            <form
-              onSubmit={handlePasswordChange}
-              className="max-w-lg space-y-4 rounded-2xl border border-[#111827]/8 bg-white p-6"
-            >
-              <h2 className="font-display text-xl font-bold text-[#111827]">
-                Password Management
-              </h2>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#6B7280]">
-                  Current Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={currPass}
-                  onChange={(e) => setCurrPass(e.target.value)}
-                  className="w-full rounded-lg border border-[#111827]/12 px-3.5 py-2.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#6B7280]">
-                  New Password (min 6 characters)
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={newPass}
-                  onChange={(e) => setNewPass(e.target.value)}
-                  className="w-full rounded-lg border border-[#111827]/12 px-3.5 py-2.5 text-sm"
-                />
-              </div>
-              <button
-                type="submit"
-                className="rounded-lg bg-[#111827] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#1F2937]"
-              >
-                Update Password
-              </button>
-            </form>
+            <SecurityTab onChangePassword={handlePasswordChange} onLogoutAll={handleLogoutAll} />
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingCancelOrderId)}
+        title="Cancel order?"
+        description={`Are you sure you want to cancel order ${pendingCancelOrderId ?? ''}? Reserved stock will be restored immediately.`}
+        confirmLabel="Cancel Order"
+        tone="danger"
+        loading={cancellingOrder}
+        onConfirm={confirmCancelOrder}
+        onCancel={() => setPendingCancelOrderId(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteAddress)}
+        title="Remove saved address?"
+        description={`Remove "${pendingDeleteAddress?.label ?? ''}" (${pendingDeleteAddress?.address ?? ''}) from your saved addresses?`}
+        confirmLabel="Remove"
+        tone="danger"
+        loading={deletingAddress}
+        onConfirm={confirmDeleteAddress}
+        onCancel={() => setPendingDeleteAddress(null)}
+      />
     </div>
   );
 }

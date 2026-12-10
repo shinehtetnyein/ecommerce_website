@@ -1,66 +1,98 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Vanguard Atelier — E-Commerce Platform
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Full-stack TypeScript e-commerce storefront and operations console built with **React 19**, **Vite**, **Tailwind CSS v4**, **Express 5**, and **MySQL (`mysql2/promise`)**.
 
-## About Laravel
+## Architecture
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+The project follows a layered full-stack architecture with shared domain types, a normalized relational MySQL database (`InnoDB`, `utf8mb4`), async repository/service separation with `AsyncLocalStorage` transaction support on the backend, and feature-sliced components on the frontend:
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+```text
+ecommerce_website/
+├── server.ts                         # Server bootstrap (MySQL init + Express + Vite/static SPA)
+├── public/                           # Static images & uploaded product photography
+└── src/
+    ├── shared/                       # Shared domain types, RBAC permissions & constants
+    ├── server/
+    │   ├── app.ts                    # Express app factory, versioning & Swagger UI pipeline
+    │   ├── config/                   # .env loader, MySQL config & Multer upload config
+    │   ├── db/                       # MySQL pool, schema, migrations, seed, inspect & backup CLI
+    │   ├── docs/                     # OpenAPI 3.1 specification
+    │   ├── middleware/               # Dual JWT/session auth, RBAC, validation, idempotency, rate limits & errors
+    │   ├── repositories/             # Parameterized async SQL data-access layer
+    │   ├── services/                 # Business logic & transactional workflows
+    │   ├── controllers/              # Unified JSON envelope controllers
+    │   ├── routes/                   # Modular Express /api/v1/* routers (/api alias)
+    │   └── utils/                    # JWT HMAC signer, API envelope & validation helpers
+    └── client/
+        ├── App.tsx                   # Router & app shell
+        ├── context/StoreContext.tsx  # Client storefront state (auth, cart, wishlist, toasts)
+        ├── lib/api.ts                # Fetch client & formatting helpers
+        ├── components/               # Shared UI components
+        ├── features/                 # Modular domain components (admin, checkout, account, product)
+        └── pages/                    # Route-level pages
+```
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Database Schema (MySQL)
 
-## Learning Laravel
+Normalized `InnoDB` tables (`utf8mb4_unicode_ci`) with foreign key constraints and indexes:
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+- `users`, `user_addresses`, `auth_tokens` — Customer accounts (RBAC, status, verification, lockouts), saved addresses, and SHA-256 single-use reset/verification tokens
+- `admins` — Operations console operators with granular RBAC roles (`super_admin`, `manager`, `inventory_clerk`, `support`)
+- `products`, `product_variants`, `product_gallery`, `product_reviews` — Catalog items & variants (soft deletes + timestamps), gallery media, and reviews
+- `cart_items`, `wishlist_items` — Guest/user-scoped shopping bag & wishlist linked to products/variants
+- `orders`, `order_items` — Transactional orders with idempotency keys, promo snapshots, fulfillment/payment status, and line items
+- `promo_codes`, `support_messages`, `sessions`, `idempotency_keys`, `schema_migrations` — Promo rules, soft-deleted support inquiries, persistent sessions, API `Idempotency-Key` store, and schema versioning
 
-You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+## Getting Started
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+1. **Install dependencies**
+   ```bash
+   npm install
+   ```
 
-## Laravel Sponsors
+2. **Configure MySQL environment**
+   Copy `.env.example` to `.env` and fill in your MySQL credentials:
+   ```env
+   PORT=3000
+   SESSION_SECRET=change_this_session_secret
+   JWT_SECRET=change_this_jwt_secret
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_USER=root
+   DB_PASSWORD=your_mysql_password
+   DB_NAME=ecommerce_website
+   ```
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+3. **Initialize schema and seed data**
+   ```bash
+   npm run db:seed
+   ```
+   Creates the database (if missing), runs migrations, and idempotently seeds initial data.
 
-### Premium Partners
+4. **Run in development**
+   ```bash
+   npm run dev
+   ```
+   Starts the Express API and Vite dev middleware on http://localhost:3000.
 
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[WebReinvent](https://webreinvent.com/)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
-- **[Cyber-Duck](https://cyber-duck.co.uk)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Jump24](https://jump24.co.uk)**
-- **[Redberry](https://redberry.international/laravel/)**
-- **[Active Logic](https://activelogic.com)**
-- **[byte5](https://byte5.de)**
-- **[OP.GG](https://op.gg)**
+5. **Available scripts**
+   - `npm run dev` — Start development server with watch mode
+   - `npm run build` — Build frontend assets to `dist/`
+   - `npm start` — Run production Express server (`NODE_ENV=production` serves `dist/`)
+   - `npm run lint` — Run TypeScript type checking (`tsc --noEmit`)
+   - `npm run db:seed` — Run MySQL migrations and idempotently seed the database
+   - `npm run db:inspect` — List all MySQL tables and row counts (`npm run db:inspect -- <table>` to view rows)
+   - `npm run db:backup` — Export a consistent JSON snapshot backup to `backups/`
+   - `npm run db:restore -- <file>` — Transactional database restore from a JSON backup snapshot
 
-## Contributing
+## API Documentation & Versioning
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+- **Canonical Base Path:** `/api/v1/*` (`/api/*` remains aliased for backward compatibility)
+- **Interactive Swagger UI:** http://localhost:3000/api/docs
+- **OpenAPI 3.1 Spec JSON:** http://localhost:3000/api/v1/openapi.json
 
-## Code of Conduct
+## Demo Credentials
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+- **Customer:** `alex@example.com` / `123456`
+- **Admin Console (`/admin`):** `shine@gmail.com` / `123`
+- **Promo Codes:** `STUDIO10` (10% off orders over $1,000), `WELCOME50` ($50 off orders over $500)

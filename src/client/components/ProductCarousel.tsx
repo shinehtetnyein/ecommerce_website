@@ -24,11 +24,11 @@ export function ProductCarousel({
     <section className="py-12">
       <div className="mb-6 flex items-end justify-between gap-4">
         <div>
-          <h2 className="font-display text-2xl font-bold tracking-tight text-[#111827]">
+          <h2 className="font-display text-2xl font-bold tracking-tight text-[var(--text-main)]">
             {title}
           </h2>
           {subtitle && (
-            <p className="mt-1 text-sm text-[#6B7280]">{subtitle}</p>
+            <p className="mt-1 text-sm text-[var(--text-muted)]">{subtitle}</p>
           )}
         </div>
         <div className="hidden items-center gap-2 sm:flex">
@@ -36,17 +36,17 @@ export function ProductCarousel({
             type="button"
             aria-label="Scroll left"
             onClick={() => scrollBy(-360)}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#111827]/12 bg-white text-[#111827] hover:bg-[#F3F4F6]"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-main)] hover:bg-[var(--bg-muted)]"
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             aria-label="Scroll right"
             onClick={() => scrollBy(360)}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#111827]/12 bg-white text-[#111827] hover:bg-[#F3F4F6]"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-main)] hover:bg-[var(--bg-muted)]"
           >
-            <ChevronRight className="h-4 w-4" />
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       </div>

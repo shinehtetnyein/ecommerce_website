@@ -1,12 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiRequest } from '../lib/api';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { type ToastMessage, ToastViewport } from '../components/ui/ToastViewport';
+import { apiRequest, setAuthToken } from '../lib/api';
 import { CartSummary, Product, User } from '../types';
-
-interface ToastMessage {
-  id: number;
-  text: string;
-  tone: 'success' | 'error' | 'info';
-}
 
 interface StoreContextValue {
   user: User | null;
@@ -23,6 +18,7 @@ interface StoreContextValue {
   setSearchOpen: (open: boolean) => void;
   setQuickViewProduct: (product: Product | null) => void;
   addToast: (text: string, tone?: 'success' | 'error' | 'info') => void;
+  dismissToast: (id: number) => void;
   refreshAuth: () => Promise<void>;
   refreshCart: (deliveryMethod?: 'standard' | 'express' | 'pickup', promoCode?: string) => Promise<void>;
   refreshWishlist: () => Promise<void>;
@@ -70,16 +66,65 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   });
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const toastTimersRef = useRef<Map<number, number>>(new Map());
+
+  const dismissToast = useCallback((id: number) => {
+    const existingTimer = toastTimersRef.current.get(id);
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const scheduleToastDismiss = useCallback(
+    (id: number, delayMs = 3800) => {
+      const existing = toastTimersRef.current.get(id);
+      if (existing !== undefined) {
+        window.clearTimeout(existing);
+      }
+      const timer = window.setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, delayMs);
+      toastTimersRef.current.set(id, timer);
+    },
+    []
+  );
+
+  const pauseToast = useCallback((id: number) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+  }, []);
+
+  const resumeToast = useCallback(
+    (id: number) => {
+      scheduleToastDismiss(id, 2400);
+    },
+    [scheduleToastDismiss]
+  );
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
 
   const addToast = useCallback(
     (text: string, tone: 'success' | 'error' | 'info' = 'success') => {
       const id = Date.now() + Math.floor(Math.random() * 1000);
-      setToasts((prev) => [...prev, { id, text, tone }]);
-      setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3200);
+      setToasts((prev) => {
+        const next = [...prev, { id, text, tone }];
+        return next.length > 4 ? next.slice(next.length - 4) : next;
+      });
+      scheduleToastDismiss(id, 3800);
     },
-    []
+    [scheduleToastDismiss]
   );
 
   const refreshAuth = useCallback(async () => {
@@ -147,7 +192,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [isSearchOpen]);
 
   const addToCart = useCallback(
-    async (productId: number, color?: string, qty = 1, openDrawer = true) => {
+    async (productId: number, color?: string, qty = 1, openDrawer = false) => {
       try {
         const data = await apiRequest<CartSummary>('/api/cart', {
           method: 'POST',
@@ -248,11 +293,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logoutUser = useCallback(async () => {
-    await apiRequest('/api/auth/logout', { method: 'POST' });
-    setUser(null);
-    await refreshCart();
-    await refreshWishlist();
-    addToast('Signed out', 'info');
+    try {
+      await apiRequest('/api/auth/logout', { method: 'POST' });
+      setAuthToken(null);
+      setUser(null);
+      await Promise.all([refreshCart(), refreshWishlist()]);
+      addToast('Signed out', 'info');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Unable to sign out right now', 'error');
+    }
   }, [addToast, refreshCart, refreshWishlist]);
 
   return (
@@ -272,6 +321,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setSearchOpen,
         setQuickViewProduct,
         addToast,
+        dismissToast,
         refreshAuth,
         refreshCart,
         refreshWishlist,
@@ -284,26 +334,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
-      {/* Toast Notifications */}
-      <div
-        aria-live="polite"
-        className="pointer-events-none fixed bottom-5 right-5 z-50 flex flex-col gap-2"
-      >
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`pointer-events-auto rounded-lg px-4 py-2.5 text-sm font-medium shadow-lg transition-all ${
-              t.tone === 'error'
-                ? 'bg-[#DC2626] text-white'
-                : t.tone === 'info'
-                  ? 'bg-[#1F2937] text-white'
-                  : 'bg-[#111827] text-white'
-            }`}
-          >
-            {t.text}
-          </div>
-        ))}
-      </div>
+      <ToastViewport
+        toasts={toasts}
+        onDismiss={dismissToast}
+        onPause={pauseToast}
+        onResume={resumeToast}
+      />
     </StoreContext.Provider>
   );
 }
