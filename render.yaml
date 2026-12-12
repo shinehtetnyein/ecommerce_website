@@ -3,8 +3,8 @@ services:
     name: ecommerce-website-api
     runtime: node
     plan: free
-    buildCommand: npm ci && npm run build
-    startCommand: npm start
+    buildCommand: npm ci --include=dev && npm --workspace backend run build
+    startCommand: npm --workspace backend run start
     healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_ENV
@@ -18,7 +18,7 @@ services:
       - key: DB_HOST
         sync: false
       - key: DB_PORT
-        value: "3306"
+        value: "4000"
       - key: DB_USER
         sync: false
       - key: DB_PASSWORD

@@ -1,0 +1,390 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRoleEnum {
+  customer
+  vip
+}
+
+enum AccountStatusEnum {
+  active
+  suspended
+}
+
+enum AdminRoleEnum {
+  super_admin
+  manager
+  inventory_clerk
+  support
+}
+
+enum PromoTypeEnum {
+  percent
+  fixed
+}
+
+enum DeliveryMethodEnum {
+  standard
+  express
+  pickup
+}
+
+enum OrderStatusEnum {
+  pending
+  confirmed
+  processing
+  shipped
+  delivered
+  cancelled
+}
+
+enum PaymentMethodEnum {
+  CASH_ON_DELIVERY  @map("Cash On Delivery")
+  BANK_TRANSFER     @map("Bank Transfer")
+  CARD_VERIFICATION @map("Card Verification")
+}
+
+enum PaymentStatusEnum {
+  pay_on_delivery
+  awaiting_transfer
+  pending_verification
+  verified
+}
+
+enum TokenSubjectTypeEnum {
+  user
+  admin
+}
+
+enum AuthTokenPurposeEnum {
+  password_reset
+  email_verification
+}
+
+model User {
+  id                  Int               @id @default(autoincrement()) @db.UnsignedInt
+  name                String            @db.VarChar(255)
+  email               String            @unique @db.VarChar(255)
+  phone               String            @default("") @db.VarChar(64)
+  passwordHash        String            @map("password_hash") @db.VarChar(255)
+  role                UserRoleEnum      @default(customer)
+  status              AccountStatusEnum @default(active)
+  emailVerifiedAt     DateTime?         @map("email_verified_at") @db.DateTime(3)
+  tokenVersion        Int               @default(1) @map("token_version") @db.UnsignedInt
+  failedLoginAttempts Int               @default(0) @map("failed_login_attempts") @db.UnsignedInt
+  lockedUntil         DateTime?         @map("locked_until") @db.DateTime(3)
+  lastLoginAt         DateTime?         @map("last_login_at") @db.DateTime(3)
+  createdAt           DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt           DateTime          @default(now()) @updatedAt @map("updated_at") @db.DateTime(3)
+  deletedAt           DateTime?         @map("deleted_at") @db.DateTime(3)
+
+  addresses       UserAddress[]
+  reviews         ProductReview[]
+  cartItems       CartItem[]
+  wishlistItems   WishlistItem[]
+  orders          Order[]
+  supportMessages SupportMessage[]
+
+  @@index([status, deletedAt], map: "idx_users_status_deleted")
+  @@map("users")
+}
+
+model UserAddress {
+  id         Int      @id @default(autoincrement()) @db.UnsignedInt
+  userId     Int      @map("user_id") @db.UnsignedInt
+  label      String   @db.VarChar(100)
+  recipient  String   @db.VarChar(255)
+  phone      String   @db.VarChar(64)
+  address    String   @db.VarChar(500)
+  city       String   @db.VarChar(120)
+  region     String   @db.VarChar(120)
+  postalCode String   @default("") @map("postal_code") @db.VarChar(32)
+  isDefault  Boolean  @default(false) @map("is_default")
+  createdAt  DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, map: "fk_user_addresses_user")
+
+  @@index([userId], map: "idx_user_addresses_user_id")
+  @@map("user_addresses")
+}
+
+model Admin {
+  id                  Int               @id @default(autoincrement()) @db.UnsignedInt
+  name                String            @db.VarChar(255)
+  email               String            @unique @db.VarChar(255)
+  passwordHash        String            @map("password_hash") @db.VarChar(255)
+  role                AdminRoleEnum     @default(super_admin)
+  status              AccountStatusEnum @default(active)
+  tokenVersion        Int               @default(1) @map("token_version") @db.UnsignedInt
+  failedLoginAttempts Int               @default(0) @map("failed_login_attempts") @db.UnsignedInt
+  lockedUntil         DateTime?         @map("locked_until") @db.DateTime(3)
+  lastLoginAt         DateTime?         @map("last_login_at") @db.DateTime(3)
+  createdAt           DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt           DateTime          @default(now()) @updatedAt @map("updated_at") @db.DateTime(3)
+  deletedAt           DateTime?         @map("deleted_at") @db.DateTime(3)
+
+  @@map("admins")
+}
+
+model Product {
+  id            Int       @id @default(autoincrement()) @db.UnsignedInt
+  name          String    @db.VarChar(255)
+  slug          String    @unique @db.VarChar(255)
+  category      String    @db.VarChar(120)
+  brand         String    @db.VarChar(120)
+  price         Int       @db.UnsignedInt
+  originalPrice Int?      @map("original_price") @db.UnsignedInt
+  rating        Float     @default(4.8) @db.Double
+  reviewCount   Int       @default(0) @map("review_count") @db.UnsignedInt
+  salesCount    Int       @default(0) @map("sales_count") @db.UnsignedInt
+  description   String    @db.Text
+  specProcessor String    @map("spec_processor") @db.VarChar(255)
+  specMemory    String    @map("spec_memory") @db.VarChar(255)
+  specStorage   String    @map("spec_storage") @db.VarChar(255)
+  specDisplay   String    @map("spec_display") @db.VarChar(255)
+  specGraphics  String    @map("spec_graphics") @db.VarChar(255)
+  specWeight    String    @map("spec_weight") @db.VarChar(120)
+  imgName       String    @map("img_name") @db.VarChar(255)
+  isBestSeller  Boolean   @default(false) @map("is_best_seller")
+  isNewArrival  Boolean   @default(false) @map("is_new_arrival")
+  isTrending    Boolean   @default(false) @map("is_trending")
+  isRecommended Boolean   @default(false) @map("is_recommended")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(3)
+  deletedAt     DateTime? @map("deleted_at") @db.DateTime(3)
+
+  gallery       ProductGallery[]
+  variants      ProductVariant[]
+  reviews       ProductReview[]
+  cartItems     CartItem[]
+  wishlistItems WishlistItem[]
+  orderItems    OrderItem[]
+
+  @@index([category], map: "idx_products_category")
+  @@index([brand], map: "idx_products_brand")
+  @@index([price], map: "idx_products_price")
+  @@index([rating], map: "idx_products_rating")
+  @@index([salesCount], map: "idx_products_sales")
+  @@index([deletedAt], map: "idx_products_deleted_at")
+  @@map("products")
+}
+
+model ProductGallery {
+  id        Int    @id @default(autoincrement()) @db.UnsignedInt
+  productId Int    @map("product_id") @db.UnsignedInt
+  imageUrl  String @map("image_url") @db.VarChar(500)
+  sortOrder Int    @default(0) @map("sort_order")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_product_gallery_product")
+
+  @@index([productId, sortOrder], map: "idx_product_gallery_product_id")
+  @@map("product_gallery")
+}
+
+model ProductVariant {
+  id        Int       @id @default(autoincrement()) @db.UnsignedInt
+  productId Int       @map("product_id") @db.UnsignedInt
+  color     String    @db.VarChar(120)
+  hex       String    @db.VarChar(32)
+  stockQty  Int       @default(0) @map("stock_qty") @db.UnsignedInt
+  createdAt DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(3)
+  deletedAt DateTime? @map("deleted_at") @db.DateTime(3)
+
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_product_variants_product")
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@unique([productId, color], map: "uniq_variant_product_color")
+  @@index([productId], map: "idx_product_variants_product_id")
+  @@index([deletedAt], map: "idx_product_variants_deleted_at")
+  @@map("product_variants")
+}
+
+model ProductReview {
+  id        Int      @id @default(autoincrement()) @db.UnsignedInt
+  productId Int      @map("product_id") @db.UnsignedInt
+  userId    Int?     @map("user_id") @db.UnsignedInt
+  author    String   @db.VarChar(255)
+  rating    Int      @db.UnsignedTinyInt
+  title     String   @db.VarChar(255)
+  comment   String   @db.Text
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_product_reviews_product")
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull, map: "fk_product_reviews_user")
+
+  @@index([productId, createdAt], map: "idx_product_reviews_product_id")
+  @@map("product_reviews")
+}
+
+model PromoCode {
+  code        String        @id @db.VarChar(64)
+  type        PromoTypeEnum
+  value       Int           @db.UnsignedInt
+  minSubtotal Int           @default(0) @map("min_subtotal") @db.UnsignedInt
+  label       String        @db.VarChar(255)
+  active      Boolean       @default(true)
+
+  @@map("promo_codes")
+}
+
+model CartItem {
+  id        Int      @id @default(autoincrement()) @db.UnsignedInt
+  ownerKey  String   @map("owner_key") @db.VarChar(128)
+  userId    Int?     @map("user_id") @db.UnsignedInt
+  productId Int      @map("product_id") @db.UnsignedInt
+  variantId Int      @map("variant_id") @db.UnsignedInt
+  qty       Int      @db.UnsignedInt
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  user    User?          @relation(fields: [userId], references: [id], onDelete: Cascade, map: "fk_cart_items_user")
+  product Product        @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_cart_items_product")
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade, map: "fk_cart_items_variant")
+
+  @@unique([ownerKey, variantId], map: "uniq_cart_owner_variant")
+  @@index([ownerKey], map: "idx_cart_items_owner_key")
+  @@map("cart_items")
+}
+
+model WishlistItem {
+  id        Int      @id @default(autoincrement()) @db.UnsignedInt
+  ownerKey  String   @map("owner_key") @db.VarChar(128)
+  userId    Int?     @map("user_id") @db.UnsignedInt
+  productId Int      @map("product_id") @db.UnsignedInt
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  user    User?   @relation(fields: [userId], references: [id], onDelete: Cascade, map: "fk_wishlist_items_user")
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_wishlist_items_product")
+
+  @@unique([ownerKey, productId], map: "uniq_wishlist_owner_product")
+  @@index([ownerKey], map: "idx_wishlist_items_owner_key")
+  @@map("wishlist_items")
+}
+
+model Order {
+  id             Int                @id @default(autoincrement()) @db.UnsignedInt
+  orderCode      String             @unique @map("order_code") @db.VarChar(64)
+  userId         Int?               @map("user_id") @db.UnsignedInt
+  ownerKey       String             @map("owner_key") @db.VarChar(128)
+  idempotencyKey String?            @map("idempotency_key") @db.VarChar(128)
+  customerName   String             @map("customer_name") @db.VarChar(255)
+  customerEmail  String             @map("customer_email") @db.VarChar(255)
+  phoneNumber    String             @map("phone_number") @db.VarChar(64)
+  address        String             @db.VarChar(500)
+  city           String             @db.VarChar(120)
+  region         String             @db.VarChar(120)
+  postalCode     String             @default("") @map("postal_code") @db.VarChar(32)
+  deliveryMethod DeliveryMethodEnum @map("delivery_method")
+  shippingCost   Int                @default(0) @map("shipping_cost") @db.UnsignedInt
+  subtotal       Int                @db.UnsignedInt
+  discountAmount Int                @default(0) @map("discount_amount") @db.UnsignedInt
+  taxAmount      Int                @default(0) @map("tax_amount") @db.UnsignedInt
+  totalAmount    Int                @map("total_amount") @db.UnsignedInt
+  promoCode      String?            @map("promo_code") @db.VarChar(64)
+  orderStatus    OrderStatusEnum    @map("order_status")
+  paymentMethod  PaymentMethodEnum  @map("payment_method")
+  paymentStatus  PaymentStatusEnum  @map("payment_status")
+  createdAt      DateTime           @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime           @default(now()) @updatedAt @map("updated_at") @db.DateTime(3)
+
+  user  User?       @relation(fields: [userId], references: [id], onDelete: SetNull, map: "fk_orders_user")
+  items OrderItem[]
+
+  @@unique([ownerKey, idempotencyKey], map: "uniq_orders_owner_idempotency")
+  @@index([userId], map: "idx_orders_user_id")
+  @@index([ownerKey], map: "idx_orders_owner_key")
+  @@index([createdAt], map: "idx_orders_created_at")
+  @@index([orderStatus, createdAt], map: "idx_orders_status_created")
+  @@index([paymentStatus], map: "idx_orders_payment_status")
+  @@index([customerEmail], map: "idx_orders_email")
+  @@map("orders")
+}
+
+model OrderItem {
+  id          Int      @id @default(autoincrement()) @db.UnsignedInt
+  orderPk     Int      @map("order_pk") @db.UnsignedInt
+  orderCode   String   @map("order_code") @db.VarChar(64)
+  productId   Int?     @map("product_id") @db.UnsignedInt
+  variantId   Int?     @map("variant_id") @db.UnsignedInt
+  productName String   @map("product_name") @db.VarChar(255)
+  unitPrice   Int      @map("unit_price") @db.UnsignedInt
+  color       String   @db.VarChar(120)
+  qty         Int      @db.UnsignedInt
+  imgName     String   @map("img_name") @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  order   Order           @relation(fields: [orderPk], references: [id], onDelete: Cascade, map: "fk_order_items_order")
+  product Product?        @relation(fields: [productId], references: [id], onDelete: SetNull, map: "fk_order_items_product")
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull, map: "fk_order_items_variant")
+
+  @@index([orderPk], map: "idx_order_items_order_pk")
+  @@index([orderCode], map: "idx_order_items_order_code")
+  @@index([productId], map: "idx_order_items_product_id")
+  @@map("order_items")
+}
+
+model SupportMessage {
+  id          Int       @id @default(autoincrement()) @db.UnsignedInt
+  userId      Int?      @map("user_id") @db.UnsignedInt
+  senderName  String    @map("sender_name") @db.VarChar(255)
+  senderEmail String    @map("sender_email") @db.VarChar(255)
+  subject     String    @db.VarChar(255)
+  msg         String    @db.Text
+  createdAt   DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(3)
+  deletedAt   DateTime? @map("deleted_at") @db.DateTime(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull, map: "fk_support_messages_user")
+
+  @@index([createdAt], map: "idx_support_messages_created_at")
+  @@index([deletedAt], map: "idx_support_messages_deleted_at")
+  @@map("support_messages")
+}
+
+model Session {
+  sid       String @id @db.VarChar(128)
+  sess      String @db.MediumText
+  expiredAt BigInt @map("expired_at")
+
+  @@index([expiredAt], map: "idx_sessions_expired_at")
+  @@map("sessions")
+}
+
+model AuthToken {
+  id          Int                  @id @default(autoincrement()) @db.UnsignedInt
+  subjectType TokenSubjectTypeEnum @map("subject_type")
+  subjectId   Int                  @map("subject_id") @db.UnsignedInt
+  purpose     AuthTokenPurposeEnum
+  tokenHash   String               @unique @map("token_hash") @db.Char(64)
+  expiresAt   DateTime             @map("expires_at") @db.DateTime(3)
+  usedAt      DateTime?            @map("used_at") @db.DateTime(3)
+  createdAt   DateTime             @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([subjectType, subjectId, purpose], map: "idx_auth_tokens_subject")
+  @@index([expiresAt], map: "idx_auth_tokens_expires")
+  @@map("auth_tokens")
+}
+
+model IdempotencyKey {
+  id           Int      @id @default(autoincrement()) @db.UnsignedInt
+  scopeKey     String   @map("scope_key") @db.VarChar(160)
+  idemKey      String   @map("idem_key") @db.VarChar(128)
+  requestHash  String   @map("request_hash") @db.Char(64)
+  statusCode   Int      @map("status_code") @db.UnsignedSmallInt
+  responseJson String   @map("response_json") @db.MediumText
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  expiresAt    DateTime @map("expires_at") @db.DateTime(3)
+
+  @@unique([scopeKey, idemKey], map: "uniq_idempotency_scope_key")
+  @@index([expiresAt], map: "idx_idempotency_expires")
+  @@map("idempotency_keys")
+}
